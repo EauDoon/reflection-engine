@@ -104,6 +104,27 @@ try {
   assert.equal(await run(`fetch('https://example.com/').then(() => 'sent', () => 'blocked')`), 'blocked');
   problems.length = before;
 
+  // Destructive buttons ask first, and the question expires when the person does something else.
+  await load(1280);
+  await type('#f-what-happened', 'A first draft');
+  await press('See an example');
+  assert.equal(await run(`document.querySelector('#f-what-happened').value`), 'A first draft');
+  await press('Add episode');
+  await press('Start over');
+  await type('#f-what-happened', 'More work');
+  await press('Start over');
+  assert.equal(await run(`document.querySelectorAll('.episode').length`), 1);
+  await press('Start over');
+  assert.equal(await run(`document.querySelectorAll('.episode').length`), 0);
+
+  // An episode can be joined to another event and separated again.
+  await load(1280);
+  await open('corpus.json', { version: 1, sources: corpus.sources.map(source => ({ ...source, episode: 'E1' })) });
+  await run(`document.querySelector('[aria-label="Edit S2"]').click()`);
+  await run(`(() => { const box = document.querySelector('#f-which-event'); box.value = ''; box.dispatchEvent(new Event('change')); })()`);
+  await press('Save changes');
+  assert.equal(await run(`document.querySelectorAll('.episode')[1].innerText.includes('Same event')`), false);
+
   // Files written by the command line open here, and decisions come back with them.
   await load(1280);
   await open('corpus.json', corpus);

@@ -12,6 +12,16 @@ test('an accented name matches in both stored forms', () => {
   assert.throws(() => redact(corpus('x'), { version: 1, terms: ['Jos\u00E9', 'Jose\u0301'] }), /unique/);
 });
 
+test('partly composed letters and invisible shaping still match, and longer letters do not', () => {
+  const one = (text, term) => redact(corpus(text), { version: 1, terms: [term] }).corpus.sources[0].text;
+  for (const stored of ['Nguy\u1EC5n', 'Nguy\u00EA\u0303n', 'Nguye\u0302\u0303n']) assert.equal(one(stored + ' left', 'Nguy\u1EC5n'), '[REDACTED_1] left');
+  assert.equal(one('Vi\u00EA\u0323t', 'Vi\u1EC7t'), '[REDACTED_1]');
+  assert.equal(one('\u0639\u0644\u06CC\u200C\u0631\u0636\u0627 left', '\u0639\u0644\u06CC\u0631\u0636\u0627'), '[REDACTED_1] left');
+  assert.equal(one('Jose\u0301 and Jose', 'Jose'), 'Jose\u0301 and [REDACTED_1]');
+  assert.equal(one('\uD55C \uD558', '\uD558'), '\uD55C [REDACTED_1]');
+  assert.equal(one('A \u{1F600} b Bob, Bob', 'Bob'), 'A \u{1F600} b [REDACTED_1], [REDACTED_1]');
+});
+
 test('what redaction leaves behind is counted by label', () => {
   const preview = previewRedaction(corpus('Alice met ALICE and Bob.'), { version: 1, terms: ['Alice', 'Bobby'] });
   assert.deepEqual(preview.terms, [

@@ -47,7 +47,7 @@ For other questions, add a third file, for example `{"version":1,"mode":"custom"
 | --- | --- | --- |
 | 0 | The structure is valid and every checked quotation is in the supplied text | Fix any uncited source it lists, then deliver |
 | 1 | It lists each problem | Correct the report and run it again. Stop after three attempts and drop the claim that keeps failing |
-| 2 | It could not run | Do the manual check |
+| 2 | It could not run, or `corpus.json` or the settings file is invalid | Read the message and fix that file. The report is not at fault. If an episode holds hidden characters, tell the person before you remove them. If the script still cannot run, check by hand |
 
 Delete the temporary folder afterwards unless the person wants the files. The script makes no network requests and writes nothing.
 

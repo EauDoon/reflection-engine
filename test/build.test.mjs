@@ -48,5 +48,9 @@ test('the skill folder works when copied on its own', () => {
     assert.match(invented.stdout, /never trust a plan/);
     assert.equal(run('corpus.json', 'fixed.txt').status, 0);
     assert.equal(run('corpus.json').status, 2);
+    writeFileSync(join(folder, 'bad-corpus.json'), JSON.stringify(corpus).replace('I reduced', 'I \u200Breduced'));
+    const input = run('bad-corpus.json', 'fixed.txt');
+    assert.equal(input.status, 2, 'a problem in the episodes is not blamed on the report');
+    assert.match(input.stderr, /U\+200B/);
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });

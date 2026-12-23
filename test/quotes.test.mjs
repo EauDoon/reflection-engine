@@ -31,15 +31,26 @@ test('quotation marks are paired without treating inches or apostrophes as quota
   assert.deepEqual(quotations('An open " mark\n\nnew paragraph "ok then"').map(item => item.quote), ['ok then']);
 });
 
+test('quotation styles of other languages are read', () => {
+  const text = '\u4F60\u8BF4"\u6211\u4ECE\u6765\u4E0D\u76F8\u4FE1"\u7136\u540E \u201Enigdy nie ufam\u201D, \u201Eich traue nie\u201C, \u00BBich traue niemandem\u00AB, \u201Djag litar aldrig\u201D, \u00AB je doute \u00BB dit-il \u00AB encore \u00BB.';
+  assert.deepEqual(quotations(text).map(item => item.quote.trim()), ['\u6211\u4ECE\u6765\u4E0D\u76F8\u4FE1', 'nigdy nie ufam', 'ich traue nie', 'ich traue niemandem', 'jag litar aldrig', 'je doute', 'encore']);
+});
+
 test('located quotations cover the original characters', () => {
   const text = 'So I don\u2019t\nrest until late.';
   assert.deepEqual(locateQuote(text, "don't rest ... late").map(([start, end]) => text.slice(start, end)), ['don\u2019t\nrest', 'late']);
   assert.deepEqual(locateQuote(text, 'never'), []);
+  assert.deepEqual(locateQuote('She was late. He was late.', 'he was late'), [[14, 25]]);
 });
 
 test('invented source IDs and uncited mentions are listed', () => {
   const [answer] = check('Seen in S1, S3 and S9. Not an ID: E9, 2026.').answers;
   assert.deepEqual([answer.uncited_ids, answer.unknown_ids], [['S3'], ['S9']]);
+});
+
+test('a name that looks like an ID is not reported when it came from a source', () => {
+  const result = check('You "bought a Galaxy S24" (S1).', run => { run.corpus.sources[0].text = 'I bought a Galaxy S24.'; return run; });
+  assert.deepEqual(result.counts, { found: 1, uncited: 0, missing: 0, short: 0, unknown_ids: 0 });
 });
 
 test('the correction request names each problem and is empty when there is none', () => {

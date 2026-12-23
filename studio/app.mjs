@@ -17,8 +17,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const freshState = () => ({
   sources: [], off: new Set(), chosen: new Set(STARTERS), terms: '', format: 'json',
-  draft: blankDraft(), editing: null, reply: '', replyError: '',
-  run: null, basis: '', review: null, isExample: false, unsaved: false
+  draft: blankDraft(), editing: null, reply: '', replyError: null,
+  run: null, basis: '', review: null, isExample: false, dirty: new Set()
 });
 const blankDraft = () => ({ text: '', date: '', domain: '', kind: 'self-report', episode: '' });
 let state = freshState();
@@ -53,7 +53,13 @@ function save(name, text) {
   h('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const saveJSON = (name, value) => save(name, JSON.stringify(value, null, 2) + '\n');
+// Neither this page nor the command line opens a file over the limit, so never write one.
+function saveJSON(name, value, saved) {
+  const text = JSON.stringify(value, null, 2) + '\n';
+  if (new TextEncoder().encode(text).length > MAX_BYTES) return say('Nothing was saved. The file would pass 1 MiB and could not be reopened. Use fewer episodes in this run.');
+  save(name, text);
+  saved.forEach(part => state.dirty.delete(part));
+}
 
 async function copy(text, done) {
   try { await navigator.clipboard.writeText(text); say(done); }
@@ -71,7 +77,19 @@ function configForPacket() {
 }
 // The reply format does not change what a reply is checked against.
 const currentBasis = () => { try { return canonical({ corpus: corpusForPacket(), config: { ...configForPacket(), format: 'json' } }); } catch { return ''; } };
-const changed = () => { state.unsaved = true; };
+
+/* What would be lost if the page closed now: episodes, settings, run or review. */
+const changed = (part = 'episodes') => { state.dirty.add(part); confirming = null; };
+const hasUnsaved = () => [...state.dirty].some(part => part !== 'settings' || state.sources.length > 0);
+let confirming = null;
+// The first press explains, the second acts. Any other step in between cancels it.
+function confirmed(action, message) {
+  if (confirming === action) { confirming = null; return true; }
+  confirming = action;
+  setTimeout(() => { if (confirming === action) confirming = null; }, 6000);
+  say(message + ' Select it again to continue.');
+  return false;
+}
 
 /* Views */
 const STEPS = {
@@ -93,6 +111,7 @@ function draw() {
 }
 
 function go(id) {
+  confirming = null;
   view = id;
   draw();
   scrollTo(0, 0);
@@ -116,7 +135,7 @@ function episodesView() {
       : heading('Your episodes', state.isExample ? 'These three are fictional. Continue through the steps, or start over with your own.' : 'Use separate events. Two accounts of one event still count as one episode.'),
     empty && demonstration(),
     !empty && h('ul', { class: 'episodes' }, state.sources.map(episodeCard)),
-    !empty && h('div', { class: 'row' }, button('Choose questions', () => go('questions'), 'primary'), button('Save episodes', () => { saveJSON('corpus.json', { version: 1, sources: state.sources }); state.unsaved = false; }), button('Start over', startOver, 'quiet')),
+    !empty && h('div', { class: 'row' }, button('Choose questions', () => go('questions'), 'primary'), button('Save episodes', () => saveJSON('corpus.json', { version: 1, sources: state.sources }, state.draft.text ? [] : ['episodes'])), button('Start over', startOver, 'quiet')),
     episodeForm()
   ];
 }
@@ -128,7 +147,7 @@ function episodeCard(source) {
     h('p', { class: 'meta' }, h('b', null, source.id), showDate(source.date), h('span', null, source.domain), h('span', null, KINDS[source.kind]),
       state.sources.some(other => other !== source && other.episode === source.episode) && h('span', null, `Same event: ${source.episode}`)),
     h('div', { class: 'row' },
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !off, onchange: event => { state.off[event.target.checked ? 'delete' : 'add'](source.id); changed(); draw(); } }), 'Use in this run'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !off, onchange: event => { state.off[event.target.checked ? 'delete' : 'add'](source.id); changed('settings'); draw(); } }), 'Use in this run'),
       button('Edit', () => {
         state.editing = source.id;
         state.draft = { text: source.text, date: source.date ?? '', domain: source.domain, kind: source.kind, episode: source.episode };
@@ -154,7 +173,7 @@ function episodeForm() {
     }
     const previous = state.sources.find(source => source.id === state.editing);
     const source = {
-      id: previous?.id ?? `S${nextNumber}`, episode: draft.episode || previous?.episode || `E${nextNumber}`, date: draft.date || null,
+      id: previous?.id ?? `S${nextNumber}`, episode: draft.episode || (previous && !episodes.includes(previous.episode) ? previous.episode : `E${nextNumber}`), date: draft.date || null,
       domain: draft.domain.trim().toLowerCase() || 'general', kind: draft.kind, text: draft.text.trim()
     };
     if (!source.text) return fail('Write what happened first.');
@@ -183,12 +202,12 @@ function episodeForm() {
 }
 
 function questionsView() {
-  const set = ids => { state.chosen = new Set(ids); changed(); draw(); };
+  const set = ids => { state.chosen = new Set(ids); changed('settings'); draw(); };
   return [
     heading('Pick questions', 'Each question is something to test, and \u201Cinsufficient evidence\u201D is a valid answer.'),
     h('div', { class: 'row' }, button('Use the three starters', () => set(STARTERS)), button('Choose all 22', () => set(CATALOG.map(question => question.id)), 'quiet'), button('Clear', () => set([]), 'quiet')),
     h('fieldset', { class: 'questions' }, h('legend', { class: 'hint' }, 'Wording by Kevin Rose'), CATALOG.map(question => h('label', { class: 'check' },
-      h('input', { type: 'checkbox', checked: state.chosen.has(question.id), onchange: event => { state.chosen[event.target.checked ? 'add' : 'delete'](question.id); changed(); drawSteps(); } }), question.text))),
+      h('input', { type: 'checkbox', checked: state.chosen.has(question.id), onchange: event => { state.chosen[event.target.checked ? 'add' : 'delete'](question.id); changed('settings'); drawSteps(); } }), question.text))),
     h('div', { class: 'row' }, button('Hide names', () => go('names'), 'primary'), button('Skip to the packet', () => go('packet'), 'quiet'))
   ];
 }
@@ -216,7 +235,7 @@ function namesView() {
   update();
   return [
     heading('Hide names', 'Each exact match is replaced with a numbered label in the packet. Your episodes on this page stay as you wrote them.'),
-    field('Names and details to replace, one per line', h('textarea', { rows: 4, value: state.terms, spellcheck: 'false', autocomplete: 'off', oninput: event => { state.terms = event.target.value; changed(); update(); } }), 'Capitals matter, so add each spelling you used. This finds only what you list. It does not make a text anonymous.'),
+    field('Names and details to replace, one per line', h('textarea', { rows: 4, value: state.terms, spellcheck: 'false', autocomplete: 'off', oninput: event => { state.terms = event.target.value; changed('settings'); update(); } }), 'Capitals matter, so add each spelling you used. This finds only what you list. It does not make a text anonymous.'),
     results,
     h('div', { class: 'row' }, button('Read the packet', () => go('packet'), 'primary'))
   ];
@@ -234,7 +253,7 @@ function packetView() {
     sources = corpus.sources.length;
     packet = buildPacket(corpus, configure(corpus, config).ids, config.format);
   } catch (error) { return [heading('Read the packet'), h('p', { class: 'error' }, error.message + '.')]; }
-  const choice = (value, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'format', value, checked: state.format === value, onchange: () => { state.format = value; changed(); draw(); document.querySelector(`input[value=${value}]`).focus(); } }), label);
+  const choice = (value, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'format', value, checked: state.format === value, onchange: () => { state.format = value; changed('settings'); draw(); document.querySelector(`input[value=${value}]`).focus(); } }), label);
   return [
     heading('Read the packet', `This is everything the assistant receives: ${plural(sources, 'episode')}, ${plural(state.chosen.size, 'question')}, ${(new TextEncoder().encode(packet).length / 1024).toFixed(1)} KB.`),
     h('fieldset', { class: 'decide' }, h('legend', { class: 'hint' }, 'Reply format'), h('div', { class: 'choices' }, choice('json', 'Structured, so this page can check it'), choice('markdown', 'Prose, to read in the chat'))),
@@ -246,14 +265,17 @@ function packetView() {
 
 /* Review */
 function checkReply() {
-  state.replyError = '';
+  state.replyError = null;
+  let corpus, config;
   try {
-    const corpus = corpusForPacket(), config = { ...configForPacket(), format: 'json' };
+    corpus = corpusForPacket(); config = { ...configForPacket(), format: 'json' };
+    configure(corpus, config);
+  } catch (error) { state.replyError = { message: error.message }; return go('review'); }
+  try {
     // Paste artifacts are removed from the reply only. Sources are never changed silently.
-    const report = importReply(removeHiddenFormatting(state.reply), corpus, config);
-    setRun(snapshotRun(corpus, report, config));
-    changed();
-  } catch (error) { state.replyError = error.message; }
+    setRun(snapshotRun(corpus, importReply(removeHiddenFormatting(state.reply), corpus, config), config));
+    changed('run');
+  } catch (error) { state.replyError = { message: error.message, request: correctionRequest(error.message) }; }
   go('review');
 }
 
@@ -261,7 +283,7 @@ function setRun(run) {
   state.run = run;
   state.review = reviewPlan(run);
   state.basis = currentBasis();
-  state.runSaved = false;
+  for (const part of ['run', 'review']) state.dirty.delete(part);
 }
 
 function replyForm() {
@@ -271,7 +293,7 @@ function replyForm() {
     heading('Check the reply', 'Paste the full answer. Text around the JSON is ignored.'),
     !ready && h('div', { class: 'error' }, h('p', null, 'Add the episodes and questions you sent, or open a saved run file.'), button('Go to episodes', () => go('episodes'))),
     field('Assistant reply', box),
-    state.replyError && h('div', { class: 'error', role: 'alert' }, h('p', null, state.replyError + '.'), button('Copy correction request', () => copy(correctionRequest(state.replyError), 'Correction request copied. Paste it into the same chat.'))),
+    state.replyError && h('div', { class: 'error', role: 'alert' }, h('p', null, state.replyError.message + '.'), state.replyError.request && button('Copy correction request', () => copy(state.replyError.request, 'Correction request copied. Paste it into the same chat.'))),
     h('div', { class: 'row' }, button('Check reply', checkReply, 'primary', { disabled: !ready }), state.isExample && button('Use the sample reply', () => { state.reply = example.reply; checkReply(); }))
   ];
 }
@@ -327,14 +349,13 @@ function answerCard(answer, checked) {
   const text = (name, value) => prose(checked, name, value);
   const unsupported = answer.status === 'insufficient evidence';
   const hint = h('p', { class: 'hint', role: 'status' });
-  const update = change => {
-    Object.assign(decision, change);
-    state.unsaved = true;
+  const showGaps = () => {
     const unread = answer.evidence.filter(id => !decision.checked_sources.includes(id));
     const gaps = decision.decision === 'accept' ? [unread.length && `read ${unread.join(', ')}`, !decision.counterevidence_checked && 'consider the counterevidence', !decision.note.trim() && 'write why'].filter(Boolean)
       : decision.decision !== 'pending' && !decision.note.trim() ? ['write why'] : [];
     hint.textContent = gaps.length ? `To finish this decision: ${gaps.join(', ')}.` : '';
   };
+  const update = change => { Object.assign(decision, change); changed('review'); showGaps(); };
   const box = (label, on, onchange) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on, onchange: event => onchange(event.target.checked) }), label);
   const name = `decision-${answer.id}`;
   const card = h('article', { class: 'answer', id: `answer-${answer.id}` },
@@ -359,8 +380,7 @@ function answerCard(answer, checked) {
         box('I considered the counterevidence', decision.counterevidence_checked, on => update({ counterevidence_checked: on }))),
       h('div', { class: 'field' }, h('label', { for: `why-${answer.id}` }, 'Why'), h('input', { type: 'text', id: `why-${answer.id}`, maxlength: 2000, value: decision.note, autocomplete: 'off', oninput: event => update({ note: removeHiddenFormatting(event.target.value) }) })),
       hint));
-  const wasUnsaved = state.unsaved;
-  update({}); state.unsaved = wasUnsaved;
+  showGaps();
   return card;
 }
 
@@ -372,8 +392,6 @@ function verdict(counts) {
   if (counts.uncited) parts.push(`${counts.uncited} ${counts.uncited === 1 ? 'comes' : 'come'} from an episode the answer did not cite.`);
   return parts.join(' ');
 }
-
-const decided = () => state.review.decisions.some(item => item.decision !== 'pending' || item.note);
 
 function reviewView() {
   if (!state.run) return replyForm();
@@ -388,15 +406,15 @@ function reviewView() {
     h('div', { class: 'row no-print' },
       request && button('Copy correction request', () => copy(request, 'Correction request copied. Paste it into the same chat.'), 'primary'),
       button('Check another reply', () => {
-        if (decided() && !state.confirmReplace) { state.confirmReplace = true; say('This clears your decisions. Select it again to continue.'); return; }
-        state.confirmReplace = false; state.run = null; state.review = null; state.reply = ''; draw(); byId('f-assistant-reply').focus();
+        if (state.dirty.has('review') && !confirmed('replace', 'This clears decisions you have not saved.')) return;
+        state.dirty.delete('review'); state.run = null; state.review = null; state.reply = ''; draw(); byId('f-assistant-reply').focus();
       })),
     ...state.run.report.answers.map((answer, index) => answerCard(answer, check.answers[index])),
     h('section', { class: 'panel no-print' }, h('h2', null, 'Keep your work'),
       h('p', { class: 'hint' }, 'The run file holds your episodes and the reply. The review file holds your decisions. Open both here later, or use them with the command line.'),
       h('div', { class: 'row' },
-        button('Save run', () => { saveJSON('run.json', state.run); state.runSaved = true; if (!decided()) state.unsaved = false; }),
-        button('Save review', guarded(() => { saveJSON('review.json', state.review); state.unsaved = !state.runSaved; })),
+        button('Save run', () => saveJSON('run.json', state.run, ['run'])),
+        button('Save review', guarded(() => saveJSON('review.json', state.review, ['review']))),
         button('Save accepted answers', guarded(() => save('accepted.md', exportAccepted(state.run, state.review)))),
         button('Print', () => print(), 'quiet')))
   ];
@@ -406,12 +424,13 @@ const VIEWS = { episodes: episodesView, questions: questionsView, names: namesVi
 
 /* Files */
 function loadExample() {
+  if (hasUnsaved() && !confirmed('example', 'The example replaces what you have written.')) return;
   state = { ...freshState(), sources: structuredClone(example.corpus.sources), isExample: true };
   go('episodes');
 }
 
 function startOver() {
-  if (state.unsaved && !state.confirmReset) { state.confirmReset = true; say('This clears everything on the page. Select it again to continue.'); return; }
+  if (hasUnsaved() && !confirmed('reset', 'This clears everything on the page.')) return;
   state = freshState();
   go('episodes');
 }
@@ -427,16 +446,16 @@ async function openFile(file) {
     return `${plural(value.sources.length, 'episode')} opened.`;
   }
   if (object(value) && Object.hasOwn(value, 'report')) {
-    if (state.unsaved) throw new Error('Save your work or start over before opening a run, because it replaces this page');
+    if (hasUnsaved()) throw new Error('Save your work or start over before opening a run, because it replaces this page');
     const run = selectedRun(value), { ids } = configure(run.corpus, run.config);
     state = { ...freshState(), sources: structuredClone(run.corpus.sources), chosen: new Set(ids) };
     setRun(run);
-    state.runSaved = true;
     go('review');
     return 'Run opened.';
   }
   if (object(value) && Object.hasOwn(value, 'decisions')) {
     if (!state.run) throw new Error('Open the run file first, then its review');
+    if (state.dirty.has('review')) throw new Error('Save your review first, because opening another one replaces your decisions');
     state.review = structuredClone(validateReview(state.run, value));
     go('review');
     return 'Review opened.';
@@ -456,6 +475,6 @@ byId('file').addEventListener('change', async event => {
 const isDark = () => (document.documentElement.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
 const labelTheme = () => { byId('theme').textContent = isDark() ? 'Light theme' : 'Dark theme'; };
 byId('theme').addEventListener('click', () => { document.documentElement.dataset.theme = isDark() ? 'light' : 'dark'; labelTheme(); });
-addEventListener('beforeunload', event => { if (state.unsaved) event.preventDefault(); });
+addEventListener('beforeunload', event => { if (hasUnsaved()) event.preventDefault(); });
 labelTheme();
 draw();

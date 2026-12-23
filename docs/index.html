@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-npFtocSN98f/xSGghup0+fLZtsZhYuG4K+NsvfsRB7A='; style-src 'sha256-I0H/qMS59xpYf9E999rpMJmeAqWISvB+RyOBTWyk8AA='; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fEWjHg7rLizJ+Sr+B/ejX4CHRrJrNjezkrcnami5kQ4='; style-src 'sha256-I0H/qMS59xpYf9E999rpMJmeAqWISvB+RyOBTWyk8AA='; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
@@ -136,8 +136,11 @@ const ALWAYS_HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00A
 const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
 const JOINER = /[\u200C\u200D]/u;
 const VARIATION = /[\u180B-\u180D\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
-const PLAIN = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}0-9\s]/u;
-const LATIN = /[\p{Script=Latin}\s]/u;
+// Scripts whose letters are written with joiners, and the few whose letters take variation selectors.
+const JOINING = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+const VARYING = /[\p{Script=Han}\p{Script=Mongolian}\p{Script=Myanmar}\p{Script=Phags_Pa}]/u;
+const EMOJI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F]/u;
+const LETTER = /[\p{L}\p{M}\s]/u;
 // The three regional flags in the emoji set are the only visible use of tag characters.
 const REGIONAL_FLAG = /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu;
 
@@ -146,10 +149,13 @@ const SUSPECT = new RegExp([ALWAYS_HIDDEN, LONE_SURROGATE, JOINER, VARIATION].ma
 
 function isHidden(character, previous, next) {
   if (ALWAYS_HIDDEN.test(character) || LONE_SURROGATE.test(character)) return true;
-  // Joiners shape Persian, Indic and emoji sequences. Beside a plain letter they only hide.
-  if (JOINER.test(character)) return [previous, next].some(near => near === undefined || PLAIN.test(near) || JOINER.test(near));
-  // One selector may style the symbol before it. A run of them, or one on a letter, carries data.
-  if (VARIATION.test(character)) return previous === undefined || LATIN.test(previous) || VARIATION.test(previous);
+  // Joiners shape words in some scripts and link emoji. Anywhere else they only hide.
+  if (JOINER.test(character)) {
+    const near = [previous, next].map(side => side ?? '');
+    return near.some(side => JOINER.test(side)) || !(near.some(side => JOINING.test(side)) || near.every(side => EMOJI.test(side)));
+  }
+  // One selector may style the symbol before it. A run of them, or one on most letters, carries data.
+  if (VARIATION.test(character)) return previous === undefined || VARIATION.test(previous) || (LETTER.test(previous) && !VARYING.test(previous));
   return false;
 }
 
@@ -320,42 +326,69 @@ function selectSources(corpus, selection) {
 
 // lib/redact.mjs
 const escape = term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// One accented name can be stored composed or decomposed. Both look the same, so both match.
-const spellings = term => [...new Set([term, term.normalize('NFC'), term.normalize('NFD')])];
-const tally = (text, pattern) => [...text.matchAll(pattern)].length;
+const CLUSTER = /[\u1100-\u1112][\u1161-\u1175][\u11A8-\u11C2]?|\P{M}\p{M}*|\p{M}+/gsu;
+// Joiners and variation selectors change how a word is drawn, not which word it is.
+const INVISIBLE = /[\u180B-\u180D\u180F\u200C\u200D\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
+
+// One accented letter can be stored in several ways that look the same. Compare a single form,
+// and remember where each unit of it came from so the original text can be edited.
+function fold(text) {
+  let folded = '';
+  const starts = [], ends = [];
+  for (const { 0: cluster, index } of text.matchAll(CLUSTER)) {
+    const form = cluster.replace(INVISIBLE, '').normalize('NFC');
+    if (!form && ends.length) ends[ends.length - 1] = index + cluster.length;
+    for (let i = 0; i < form.length; i++) { starts.push(index); ends.push(index + cluster.length); }
+    folded += form;
+  }
+  return { folded, starts, ends };
+}
+
+// A match must end where a letter ends, so "Jose" is not found inside a longer accented letter.
+const matcher = (terms, flags) => new RegExp(`(?:${terms.map(escape).join('|')})(?!\\p{M})`, flags);
+const tally = (text, pattern) => [...fold(text).folded.matchAll(pattern)].length;
+
+function replaceMatches(text, pattern, replacement) {
+  const { folded, starts, ends } = fold(text);
+  let result = '', from = 0;
+  for (const { 0: match, index } of folded.matchAll(pattern)) {
+    result += text.slice(from, starts[index]) + replacement(match);
+    from = ends[index + match.length - 1];
+  }
+  return result + text.slice(from);
+}
 
 function checkRules(rules) {
   exact(rules, ['version', 'terms'], 'Redaction rules');
   const { version, terms } = rules;
   requireThat(version === 1 && Array.isArray(terms) && terms.length >= 1 && terms.length <= 100
-    && terms.every(term => typeof term === 'string' && term.trim() && term.length <= 200)
-    && new Set(terms.map(term => term.normalize('NFC'))).size === terms.length, 'Rules need 1 to 100 unique literal terms, each at most 200 characters');
+    && terms.every(term => typeof term === 'string' && term.length <= 200 && fold(term).folded.trim())
+    && new Set(terms.map(term => fold(term).folded)).size === terms.length, 'Rules need 1 to 100 unique literal terms, each at most 200 characters');
+  return terms.map(term => fold(term).folded);
 }
 
 function applyRedaction(corpus, rules) {
   validateCorpus(corpus);
-  checkRules(rules);
-  const labels = new Map(rules.terms.flatMap((term, index) => spellings(term).map(form => [form, `[REDACTED_${index + 1}]`])));
-  const pattern = new RegExp([...labels.keys()].sort((a, b) => b.length - a.length).map(escape).join('|'), 'g');
-  const matches = new Map([...labels.values()].map(label => [label, 0]));
+  const terms = checkRules(rules);
+  const labels = new Map(terms.map((term, index) => [term, `[REDACTED_${index + 1}]`]));
+  const pattern = matcher([...terms].sort((a, b) => b.length - a.length), 'gu');
+  const matches = new Map(terms.map(term => [term, 0]));
   const counts = [];
   const result = { version: 1, sources: corpus.sources.map(source => {
     let substitutions = 0;
-    const text = source.text.replace(pattern, term => {
-      const label = labels.get(term);
+    const text = replaceMatches(source.text, pattern, term => {
       substitutions++;
-      matches.set(label, matches.get(label) + 1);
-      return label;
+      matches.set(term, matches.get(term) + 1);
+      return labels.get(term);
     });
     counts.push({ id: source.id, substitutions });
     return { ...source, text };
   }) };
   validateCorpus(result);
-  return { corpus: result, counts, terms: rules.terms.map((term, index) => {
-    const label = `[REDACTED_${index + 1}]`;
-    const anyCase = new RegExp(spellings(term).map(escape).join('|'), 'giu');
+  return { corpus: result, counts, terms: terms.map(term => {
+    const anyCase = matcher([term], 'giu');
     return {
-      label, matches: matches.get(label),
+      label: labels.get(term), matches: matches.get(term),
       // Left behind on purpose: matching stays literal and metadata is never rewritten.
       other_case_remaining: result.sources.reduce((sum, source) => sum + tally(source.text.replace(/\[REDACTED_\d+\]/g, '\n'), anyCase), 0),
       metadata_sources: result.sources.filter(source => ['id', 'episode', 'domain'].some(key => tally(source[key], anyCase))).length
@@ -530,7 +563,8 @@ function runDigest(run) {
 }
 
 // lib/quotes.mjs
-const PAIRS = [['\u201C', '\u201D'], ['\u201E', '\u201C'], ['\u00AB', '\u00BB'], ['\u300C', '\u300D'], ['\u300E', '\u300F'], ['"', '"']];
+// Opening mark, then every mark that may close it. Languages reuse the same marks in different roles.
+const CLOSERS = { '\u201C': '\u201D', '\u201E': '\u201C\u201D', '\u201D': '\u201D', '\u00AB': '\u00BB', '\u00BB': '\u00AB', '\u300C': '\u300D', '\u300E': '\u300F', '"': '"' };
 const PROSE = answer => [
   ['conclusion', answer.conclusion], ['counterevidence', answer.counterevidence], ['alternative', answer.alternative],
   ['step', answer.action.step], ['check', answer.action.check], ['stop', answer.action.stop]
@@ -542,26 +576,36 @@ const WORD = /[\p{L}\p{N}]/u;
 const plain = text => text.normalize('NFKC').replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"').replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
 const trimEdges = text => text.replace(/^[\s.,;:!?\u3001\u3002]+|[\s.,;:!?\u3001\u3002]+$/g, '');
 
+// Some marks both open and close, so look at what comes before. A straight mark after a digit means inches.
+function opensAfter(mark, before) {
+  if (!Object.hasOwn(CLOSERS, mark)) return false;
+  if (UNSPACED.test(before)) return true;
+  if (mark === '"') return !WORD.test(before);
+  return !'\u201D\u00BB'.includes(mark) || /[\s:\/\p{Ps}\p{Pi}\p{Pd}]/u.test(before);
+}
+
 function quotations(text) {
   const found = [];
   for (let i = 0; i < text.length; i++) {
-    const pair = PAIRS.find(([open]) => text[i] === open);
-    // A straight mark after a letter or digit closes something or means inches.
-    if (!pair || (pair[0] === '"' && WORD.test(text[i - 1] ?? ''))) continue;
-    const end = text.indexOf(pair[1], i + 1), quote = text.slice(i + 1, end);
-    if (end < 0 || /\n\s*\n/.test(quote)) continue;
+    if (!opensAfter(text[i], text[i - 1] ?? ' ')) continue;
+    let end = i + 1;
+    while (end < text.length && !CLOSERS[text[i]].includes(text[end])) end++;
+    const quote = text.slice(i + 1, end);
+    if (end === text.length || /\n\s*\n/.test(quote)) continue;
     if (quote.trim()) found.push({ quote, index: i + 1 });
     i = end;
   }
   return found;
 }
 
-function indexOfWords(source, words, from) {
+// "art" must not count as quoted from "start".
+function isWhole(text, start, end) {
   const joined = (a, b) => a && b && WORD.test(a) && WORD.test(b) && !UNSPACED.test(a) && !UNSPACED.test(b);
-  for (let at = source.indexOf(words, from); at >= 0; at = source.indexOf(words, at + 1)) {
-    // "art" must not count as quoted from "start".
-    if (!joined(source[at - 1], words[0]) && !joined(words.at(-1), source[at + words.length])) return at;
-  }
+  return !joined(text[start - 1], text[start]) && !joined(text[end - 1], text[end]);
+}
+
+function indexOfWords(source, words, from) {
+  for (let at = source.indexOf(words, from); at >= 0; at = source.indexOf(words, at + 1)) if (isWhole(source, at, at + words.length)) return at;
   return -1;
 }
 
@@ -587,10 +631,13 @@ function locateQuote(text, quote) {
   let from = 0;
   for (const part of quoteParts(quote)) {
     const pattern = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['\u2018\u2019\u201B]").replace(/"/g, '["\u201C\u201D\u201E\u00AB\u00BB]').replace(/-/g, '[-\u2010-\u2015]').replace(/ /g, '\\s+');
-    const match = new RegExp(pattern, 'iu').exec(text.slice(from));
+    const search = new RegExp(pattern, 'giu');
+    search.lastIndex = from;
+    let match;
+    do match = search.exec(text); while (match && !isWhole(text, match.index, search.lastIndex));
     if (!match) return [];
-    spans.push([from + match.index, from + match.index + match[0].length]);
-    from += match.index + match[0].length;
+    from = search.lastIndex;
+    spans.push([match.index, from]);
   }
   return spans;
 }
@@ -605,10 +652,13 @@ function mentionedIds(answer, sources) {
   const text = PROSE(answer).map(([, prose]) => prose).join('\n');
   const known = new Set(sources.map(source => source.id));
   const prefixes = new Set([...known].map(id => /^(.*?)\d+$/.exec(id)?.[1]).filter(prefix => prefix !== undefined && /[A-Za-z]$|[A-Za-z][_-]$/.test(prefix)));
-  const tokens = new Set((text.match(/[A-Za-z0-9_-]+/g) ?? []).filter(token => prefixes.has(/^(.*?)\d+$/.exec(token)?.[1])));
+  const tokensIn = prose => prose.match(/[A-Za-z0-9_-]+/g) ?? [];
+  // A source may itself mention "S24". Words that came from a source are not invented IDs.
+  const supplied = new Set(sources.flatMap(source => tokensIn(source.text)));
+  const tokens = new Set(tokensIn(text).filter(token => prefixes.has(/^(.*?)\d+$/.exec(token)?.[1])));
   return {
     uncited_ids: [...tokens].filter(id => known.has(id) && !answer.evidence.includes(id)),
-    unknown_ids: [...tokens].filter(id => !known.has(id))
+    unknown_ids: [...tokens].filter(id => !known.has(id) && !supplied.has(id))
   };
 }
 
@@ -624,7 +674,7 @@ function checkAnswer(answer, sources) {
 
 function quoteCheck(run) {
   const chosen = selectedRun(run);
-  const sources = chosen.corpus.sources.map(source => ({ id: source.id, plain: plain(source.text) }));
+  const sources = chosen.corpus.sources.map(source => ({ id: source.id, text: source.text, plain: plain(source.text) }));
   const answers = chosen.report.answers.map(answer => checkAnswer(answer, sources));
   const count = status => answers.reduce((sum, answer) => sum + answer.quotes.filter(item => item.status === status).length, 0);
   return {
@@ -734,8 +784,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const freshState = () => ({
   sources: [], off: new Set(), chosen: new Set(STARTERS), terms: '', format: 'json',
-  draft: blankDraft(), editing: null, reply: '', replyError: '',
-  run: null, basis: '', review: null, isExample: false, unsaved: false
+  draft: blankDraft(), editing: null, reply: '', replyError: null,
+  run: null, basis: '', review: null, isExample: false, dirty: new Set()
 });
 const blankDraft = () => ({ text: '', date: '', domain: '', kind: 'self-report', episode: '' });
 let state = freshState();
@@ -770,7 +820,13 @@ function save(name, text) {
   h('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const saveJSON = (name, value) => save(name, JSON.stringify(value, null, 2) + '\n');
+// Neither this page nor the command line opens a file over the limit, so never write one.
+function saveJSON(name, value, saved) {
+  const text = JSON.stringify(value, null, 2) + '\n';
+  if (new TextEncoder().encode(text).length > MAX_BYTES) return say('Nothing was saved. The file would pass 1 MiB and could not be reopened. Use fewer episodes in this run.');
+  save(name, text);
+  saved.forEach(part => state.dirty.delete(part));
+}
 
 async function copy(text, done) {
   try { await navigator.clipboard.writeText(text); say(done); }
@@ -788,7 +844,19 @@ function configForPacket() {
 }
 // The reply format does not change what a reply is checked against.
 const currentBasis = () => { try { return canonical({ corpus: corpusForPacket(), config: { ...configForPacket(), format: 'json' } }); } catch { return ''; } };
-const changed = () => { state.unsaved = true; };
+
+/* What would be lost if the page closed now: episodes, settings, run or review. */
+const changed = (part = 'episodes') => { state.dirty.add(part); confirming = null; };
+const hasUnsaved = () => [...state.dirty].some(part => part !== 'settings' || state.sources.length > 0);
+let confirming = null;
+// The first press explains, the second acts. Any other step in between cancels it.
+function confirmed(action, message) {
+  if (confirming === action) { confirming = null; return true; }
+  confirming = action;
+  setTimeout(() => { if (confirming === action) confirming = null; }, 6000);
+  say(message + ' Select it again to continue.');
+  return false;
+}
 
 /* Views */
 const STEPS = {
@@ -810,6 +878,7 @@ function draw() {
 }
 
 function go(id) {
+  confirming = null;
   view = id;
   draw();
   scrollTo(0, 0);
@@ -833,7 +902,7 @@ function episodesView() {
       : heading('Your episodes', state.isExample ? 'These three are fictional. Continue through the steps, or start over with your own.' : 'Use separate events. Two accounts of one event still count as one episode.'),
     empty && demonstration(),
     !empty && h('ul', { class: 'episodes' }, state.sources.map(episodeCard)),
-    !empty && h('div', { class: 'row' }, button('Choose questions', () => go('questions'), 'primary'), button('Save episodes', () => { saveJSON('corpus.json', { version: 1, sources: state.sources }); state.unsaved = false; }), button('Start over', startOver, 'quiet')),
+    !empty && h('div', { class: 'row' }, button('Choose questions', () => go('questions'), 'primary'), button('Save episodes', () => saveJSON('corpus.json', { version: 1, sources: state.sources }, state.draft.text ? [] : ['episodes'])), button('Start over', startOver, 'quiet')),
     episodeForm()
   ];
 }
@@ -845,7 +914,7 @@ function episodeCard(source) {
     h('p', { class: 'meta' }, h('b', null, source.id), showDate(source.date), h('span', null, source.domain), h('span', null, KINDS[source.kind]),
       state.sources.some(other => other !== source && other.episode === source.episode) && h('span', null, `Same event: ${source.episode}`)),
     h('div', { class: 'row' },
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !off, onchange: event => { state.off[event.target.checked ? 'delete' : 'add'](source.id); changed(); draw(); } }), 'Use in this run'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !off, onchange: event => { state.off[event.target.checked ? 'delete' : 'add'](source.id); changed('settings'); draw(); } }), 'Use in this run'),
       button('Edit', () => {
         state.editing = source.id;
         state.draft = { text: source.text, date: source.date ?? '', domain: source.domain, kind: source.kind, episode: source.episode };
@@ -871,7 +940,7 @@ function episodeForm() {
     }
     const previous = state.sources.find(source => source.id === state.editing);
     const source = {
-      id: previous?.id ?? `S${nextNumber}`, episode: draft.episode || previous?.episode || `E${nextNumber}`, date: draft.date || null,
+      id: previous?.id ?? `S${nextNumber}`, episode: draft.episode || (previous && !episodes.includes(previous.episode) ? previous.episode : `E${nextNumber}`), date: draft.date || null,
       domain: draft.domain.trim().toLowerCase() || 'general', kind: draft.kind, text: draft.text.trim()
     };
     if (!source.text) return fail('Write what happened first.');
@@ -900,12 +969,12 @@ function episodeForm() {
 }
 
 function questionsView() {
-  const set = ids => { state.chosen = new Set(ids); changed(); draw(); };
+  const set = ids => { state.chosen = new Set(ids); changed('settings'); draw(); };
   return [
     heading('Pick questions', 'Each question is something to test, and \u201Cinsufficient evidence\u201D is a valid answer.'),
     h('div', { class: 'row' }, button('Use the three starters', () => set(STARTERS)), button('Choose all 22', () => set(CATALOG.map(question => question.id)), 'quiet'), button('Clear', () => set([]), 'quiet')),
     h('fieldset', { class: 'questions' }, h('legend', { class: 'hint' }, 'Wording by Kevin Rose'), CATALOG.map(question => h('label', { class: 'check' },
-      h('input', { type: 'checkbox', checked: state.chosen.has(question.id), onchange: event => { state.chosen[event.target.checked ? 'add' : 'delete'](question.id); changed(); drawSteps(); } }), question.text))),
+      h('input', { type: 'checkbox', checked: state.chosen.has(question.id), onchange: event => { state.chosen[event.target.checked ? 'add' : 'delete'](question.id); changed('settings'); drawSteps(); } }), question.text))),
     h('div', { class: 'row' }, button('Hide names', () => go('names'), 'primary'), button('Skip to the packet', () => go('packet'), 'quiet'))
   ];
 }
@@ -933,7 +1002,7 @@ function namesView() {
   update();
   return [
     heading('Hide names', 'Each exact match is replaced with a numbered label in the packet. Your episodes on this page stay as you wrote them.'),
-    field('Names and details to replace, one per line', h('textarea', { rows: 4, value: state.terms, spellcheck: 'false', autocomplete: 'off', oninput: event => { state.terms = event.target.value; changed(); update(); } }), 'Capitals matter, so add each spelling you used. This finds only what you list. It does not make a text anonymous.'),
+    field('Names and details to replace, one per line', h('textarea', { rows: 4, value: state.terms, spellcheck: 'false', autocomplete: 'off', oninput: event => { state.terms = event.target.value; changed('settings'); update(); } }), 'Capitals matter, so add each spelling you used. This finds only what you list. It does not make a text anonymous.'),
     results,
     h('div', { class: 'row' }, button('Read the packet', () => go('packet'), 'primary'))
   ];
@@ -951,7 +1020,7 @@ function packetView() {
     sources = corpus.sources.length;
     packet = buildPacket(corpus, configure(corpus, config).ids, config.format);
   } catch (error) { return [heading('Read the packet'), h('p', { class: 'error' }, error.message + '.')]; }
-  const choice = (value, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'format', value, checked: state.format === value, onchange: () => { state.format = value; changed(); draw(); document.querySelector(`input[value=${value}]`).focus(); } }), label);
+  const choice = (value, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'format', value, checked: state.format === value, onchange: () => { state.format = value; changed('settings'); draw(); document.querySelector(`input[value=${value}]`).focus(); } }), label);
   return [
     heading('Read the packet', `This is everything the assistant receives: ${plural(sources, 'episode')}, ${plural(state.chosen.size, 'question')}, ${(new TextEncoder().encode(packet).length / 1024).toFixed(1)} KB.`),
     h('fieldset', { class: 'decide' }, h('legend', { class: 'hint' }, 'Reply format'), h('div', { class: 'choices' }, choice('json', 'Structured, so this page can check it'), choice('markdown', 'Prose, to read in the chat'))),
@@ -963,14 +1032,17 @@ function packetView() {
 
 /* Review */
 function checkReply() {
-  state.replyError = '';
+  state.replyError = null;
+  let corpus, config;
   try {
-    const corpus = corpusForPacket(), config = { ...configForPacket(), format: 'json' };
+    corpus = corpusForPacket(); config = { ...configForPacket(), format: 'json' };
+    configure(corpus, config);
+  } catch (error) { state.replyError = { message: error.message }; return go('review'); }
+  try {
     // Paste artifacts are removed from the reply only. Sources are never changed silently.
-    const report = importReply(removeHiddenFormatting(state.reply), corpus, config);
-    setRun(snapshotRun(corpus, report, config));
-    changed();
-  } catch (error) { state.replyError = error.message; }
+    setRun(snapshotRun(corpus, importReply(removeHiddenFormatting(state.reply), corpus, config), config));
+    changed('run');
+  } catch (error) { state.replyError = { message: error.message, request: correctionRequest(error.message) }; }
   go('review');
 }
 
@@ -978,7 +1050,7 @@ function setRun(run) {
   state.run = run;
   state.review = reviewPlan(run);
   state.basis = currentBasis();
-  state.runSaved = false;
+  for (const part of ['run', 'review']) state.dirty.delete(part);
 }
 
 function replyForm() {
@@ -988,7 +1060,7 @@ function replyForm() {
     heading('Check the reply', 'Paste the full answer. Text around the JSON is ignored.'),
     !ready && h('div', { class: 'error' }, h('p', null, 'Add the episodes and questions you sent, or open a saved run file.'), button('Go to episodes', () => go('episodes'))),
     field('Assistant reply', box),
-    state.replyError && h('div', { class: 'error', role: 'alert' }, h('p', null, state.replyError + '.'), button('Copy correction request', () => copy(correctionRequest(state.replyError), 'Correction request copied. Paste it into the same chat.'))),
+    state.replyError && h('div', { class: 'error', role: 'alert' }, h('p', null, state.replyError.message + '.'), state.replyError.request && button('Copy correction request', () => copy(state.replyError.request, 'Correction request copied. Paste it into the same chat.'))),
     h('div', { class: 'row' }, button('Check reply', checkReply, 'primary', { disabled: !ready }), state.isExample && button('Use the sample reply', () => { state.reply = example.reply; checkReply(); }))
   ];
 }
@@ -1044,14 +1116,13 @@ function answerCard(answer, checked) {
   const text = (name, value) => prose(checked, name, value);
   const unsupported = answer.status === 'insufficient evidence';
   const hint = h('p', { class: 'hint', role: 'status' });
-  const update = change => {
-    Object.assign(decision, change);
-    state.unsaved = true;
+  const showGaps = () => {
     const unread = answer.evidence.filter(id => !decision.checked_sources.includes(id));
     const gaps = decision.decision === 'accept' ? [unread.length && `read ${unread.join(', ')}`, !decision.counterevidence_checked && 'consider the counterevidence', !decision.note.trim() && 'write why'].filter(Boolean)
       : decision.decision !== 'pending' && !decision.note.trim() ? ['write why'] : [];
     hint.textContent = gaps.length ? `To finish this decision: ${gaps.join(', ')}.` : '';
   };
+  const update = change => { Object.assign(decision, change); changed('review'); showGaps(); };
   const box = (label, on, onchange) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on, onchange: event => onchange(event.target.checked) }), label);
   const name = `decision-${answer.id}`;
   const card = h('article', { class: 'answer', id: `answer-${answer.id}` },
@@ -1076,8 +1147,7 @@ function answerCard(answer, checked) {
         box('I considered the counterevidence', decision.counterevidence_checked, on => update({ counterevidence_checked: on }))),
       h('div', { class: 'field' }, h('label', { for: `why-${answer.id}` }, 'Why'), h('input', { type: 'text', id: `why-${answer.id}`, maxlength: 2000, value: decision.note, autocomplete: 'off', oninput: event => update({ note: removeHiddenFormatting(event.target.value) }) })),
       hint));
-  const wasUnsaved = state.unsaved;
-  update({}); state.unsaved = wasUnsaved;
+  showGaps();
   return card;
 }
 
@@ -1089,8 +1159,6 @@ function verdict(counts) {
   if (counts.uncited) parts.push(`${counts.uncited} ${counts.uncited === 1 ? 'comes' : 'come'} from an episode the answer did not cite.`);
   return parts.join(' ');
 }
-
-const decided = () => state.review.decisions.some(item => item.decision !== 'pending' || item.note);
 
 function reviewView() {
   if (!state.run) return replyForm();
@@ -1105,15 +1173,15 @@ function reviewView() {
     h('div', { class: 'row no-print' },
       request && button('Copy correction request', () => copy(request, 'Correction request copied. Paste it into the same chat.'), 'primary'),
       button('Check another reply', () => {
-        if (decided() && !state.confirmReplace) { state.confirmReplace = true; say('This clears your decisions. Select it again to continue.'); return; }
-        state.confirmReplace = false; state.run = null; state.review = null; state.reply = ''; draw(); byId('f-assistant-reply').focus();
+        if (state.dirty.has('review') && !confirmed('replace', 'This clears decisions you have not saved.')) return;
+        state.dirty.delete('review'); state.run = null; state.review = null; state.reply = ''; draw(); byId('f-assistant-reply').focus();
       })),
     ...state.run.report.answers.map((answer, index) => answerCard(answer, check.answers[index])),
     h('section', { class: 'panel no-print' }, h('h2', null, 'Keep your work'),
       h('p', { class: 'hint' }, 'The run file holds your episodes and the reply. The review file holds your decisions. Open both here later, or use them with the command line.'),
       h('div', { class: 'row' },
-        button('Save run', () => { saveJSON('run.json', state.run); state.runSaved = true; if (!decided()) state.unsaved = false; }),
-        button('Save review', guarded(() => { saveJSON('review.json', state.review); state.unsaved = !state.runSaved; })),
+        button('Save run', () => saveJSON('run.json', state.run, ['run'])),
+        button('Save review', guarded(() => saveJSON('review.json', state.review, ['review']))),
         button('Save accepted answers', guarded(() => save('accepted.md', exportAccepted(state.run, state.review)))),
         button('Print', () => print(), 'quiet')))
   ];
@@ -1123,12 +1191,13 @@ const VIEWS = { episodes: episodesView, questions: questionsView, names: namesVi
 
 /* Files */
 function loadExample() {
+  if (hasUnsaved() && !confirmed('example', 'The example replaces what you have written.')) return;
   state = { ...freshState(), sources: structuredClone(example.corpus.sources), isExample: true };
   go('episodes');
 }
 
 function startOver() {
-  if (state.unsaved && !state.confirmReset) { state.confirmReset = true; say('This clears everything on the page. Select it again to continue.'); return; }
+  if (hasUnsaved() && !confirmed('reset', 'This clears everything on the page.')) return;
   state = freshState();
   go('episodes');
 }
@@ -1144,16 +1213,16 @@ async function openFile(file) {
     return `${plural(value.sources.length, 'episode')} opened.`;
   }
   if (object(value) && Object.hasOwn(value, 'report')) {
-    if (state.unsaved) throw new Error('Save your work or start over before opening a run, because it replaces this page');
+    if (hasUnsaved()) throw new Error('Save your work or start over before opening a run, because it replaces this page');
     const run = selectedRun(value), { ids } = configure(run.corpus, run.config);
     state = { ...freshState(), sources: structuredClone(run.corpus.sources), chosen: new Set(ids) };
     setRun(run);
-    state.runSaved = true;
     go('review');
     return 'Run opened.';
   }
   if (object(value) && Object.hasOwn(value, 'decisions')) {
     if (!state.run) throw new Error('Open the run file first, then its review');
+    if (state.dirty.has('review')) throw new Error('Save your review first, because opening another one replaces your decisions');
     state.review = structuredClone(validateReview(state.run, value));
     go('review');
     return 'Review opened.';
@@ -1173,7 +1242,7 @@ byId('file').addEventListener('change', async event => {
 const isDark = () => (document.documentElement.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
 const labelTheme = () => { byId('theme').textContent = isDark() ? 'Light theme' : 'Dark theme'; };
 byId('theme').addEventListener('click', () => { document.documentElement.dataset.theme = isDark() ? 'light' : 'dark'; labelTheme(); });
-addEventListener('beforeunload', event => { if (state.unsaved) event.preventDefault(); });
+addEventListener('beforeunload', event => { if (hasUnsaved()) event.preventDefault(); });
 labelTheme();
 draw();
 </script>

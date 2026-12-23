@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { MAX_BYTES, parseJSON, requireThat } from '../lib/schema.mjs';
-import { DEFAULT_CONFIG } from '../lib/config.mjs';
+import { configure, DEFAULT_CONFIG } from '../lib/config.mjs';
 import { importReply } from '../lib/reply.mjs';
 import { snapshotRun } from '../lib/run.mjs';
 import { correctionRequest, quoteCheck, quoteCheckPassed } from '../lib/quotes.mjs';
@@ -17,6 +17,8 @@ try {
   requireThat(corpusPath && reportPath && !extra.length, 'Usage: node check.mjs corpus.json report.json [config.json]');
   const corpus = parseJSON(load(corpusPath)), reply = load(reportPath);
   const config = configPath ? parseJSON(load(configPath)) : DEFAULT_CONFIG;
+  // Problems in the episodes or settings are not the report's fault, so they exit 2 below.
+  configure(corpus, config);
   let report;
   try { report = importReply(reply, corpus, config); }
   catch (error) { console.log(correctionRequest(error.message)); process.exitCode = 1; }

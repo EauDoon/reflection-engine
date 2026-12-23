@@ -7,8 +7,11 @@ const ALWAYS_HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00A
 const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
 const JOINER = /[\u200C\u200D]/u;
 const VARIATION = /[\u180B-\u180D\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
-const PLAIN = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}0-9\s]/u;
-const LATIN = /[\p{Script=Latin}\s]/u;
+// Scripts whose letters are written with joiners, and the few whose letters take variation selectors.
+const JOINING = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+const VARYING = /[\p{Script=Han}\p{Script=Mongolian}\p{Script=Myanmar}\p{Script=Phags_Pa}]/u;
+const EMOJI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F]/u;
+const LETTER = /[\p{L}\p{M}\s]/u;
 // The three regional flags in the emoji set are the only visible use of tag characters.
 const REGIONAL_FLAG = /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu;
 
@@ -17,10 +20,13 @@ const SUSPECT = new RegExp([ALWAYS_HIDDEN, LONE_SURROGATE, JOINER, VARIATION].ma
 
 function isHidden(character, previous, next) {
   if (ALWAYS_HIDDEN.test(character) || LONE_SURROGATE.test(character)) return true;
-  // Joiners shape Persian, Indic and emoji sequences. Beside a plain letter they only hide.
-  if (JOINER.test(character)) return [previous, next].some(near => near === undefined || PLAIN.test(near) || JOINER.test(near));
-  // One selector may style the symbol before it. A run of them, or one on a letter, carries data.
-  if (VARIATION.test(character)) return previous === undefined || LATIN.test(previous) || VARIATION.test(previous);
+  // Joiners shape words in some scripts and link emoji. Anywhere else they only hide.
+  if (JOINER.test(character)) {
+    const near = [previous, next].map(side => side ?? '');
+    return near.some(side => JOINER.test(side)) || !(near.some(side => JOINING.test(side)) || near.every(side => EMOJI.test(side)));
+  }
+  // One selector may style the symbol before it. A run of them, or one on most letters, carries data.
+  if (VARIATION.test(character)) return previous === undefined || VARIATION.test(previous) || (LETTER.test(previous) && !VARYING.test(previous));
   return false;
 }
 
@@ -288,7 +294,8 @@ function runDigest(run) {
 }
 
 // lib/quotes.mjs
-const PAIRS = [['\u201C', '\u201D'], ['\u201E', '\u201C'], ['\u00AB', '\u00BB'], ['\u300C', '\u300D'], ['\u300E', '\u300F'], ['"', '"']];
+// Opening mark, then every mark that may close it. Languages reuse the same marks in different roles.
+const CLOSERS = { '\u201C': '\u201D', '\u201E': '\u201C\u201D', '\u201D': '\u201D', '\u00AB': '\u00BB', '\u00BB': '\u00AB', '\u300C': '\u300D', '\u300E': '\u300F', '"': '"' };
 const PROSE = answer => [
   ['conclusion', answer.conclusion], ['counterevidence', answer.counterevidence], ['alternative', answer.alternative],
   ['step', answer.action.step], ['check', answer.action.check], ['stop', answer.action.stop]
@@ -300,26 +307,36 @@ const WORD = /[\p{L}\p{N}]/u;
 const plain = text => text.normalize('NFKC').replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"').replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
 const trimEdges = text => text.replace(/^[\s.,;:!?\u3001\u3002]+|[\s.,;:!?\u3001\u3002]+$/g, '');
 
+// Some marks both open and close, so look at what comes before. A straight mark after a digit means inches.
+function opensAfter(mark, before) {
+  if (!Object.hasOwn(CLOSERS, mark)) return false;
+  if (UNSPACED.test(before)) return true;
+  if (mark === '"') return !WORD.test(before);
+  return !'\u201D\u00BB'.includes(mark) || /[\s:\/\p{Ps}\p{Pi}\p{Pd}]/u.test(before);
+}
+
 function quotations(text) {
   const found = [];
   for (let i = 0; i < text.length; i++) {
-    const pair = PAIRS.find(([open]) => text[i] === open);
-    // A straight mark after a letter or digit closes something or means inches.
-    if (!pair || (pair[0] === '"' && WORD.test(text[i - 1] ?? ''))) continue;
-    const end = text.indexOf(pair[1], i + 1), quote = text.slice(i + 1, end);
-    if (end < 0 || /\n\s*\n/.test(quote)) continue;
+    if (!opensAfter(text[i], text[i - 1] ?? ' ')) continue;
+    let end = i + 1;
+    while (end < text.length && !CLOSERS[text[i]].includes(text[end])) end++;
+    const quote = text.slice(i + 1, end);
+    if (end === text.length || /\n\s*\n/.test(quote)) continue;
     if (quote.trim()) found.push({ quote, index: i + 1 });
     i = end;
   }
   return found;
 }
 
-function indexOfWords(source, words, from) {
+// "art" must not count as quoted from "start".
+function isWhole(text, start, end) {
   const joined = (a, b) => a && b && WORD.test(a) && WORD.test(b) && !UNSPACED.test(a) && !UNSPACED.test(b);
-  for (let at = source.indexOf(words, from); at >= 0; at = source.indexOf(words, at + 1)) {
-    // "art" must not count as quoted from "start".
-    if (!joined(source[at - 1], words[0]) && !joined(words.at(-1), source[at + words.length])) return at;
-  }
+  return !joined(text[start - 1], text[start]) && !joined(text[end - 1], text[end]);
+}
+
+function indexOfWords(source, words, from) {
+  for (let at = source.indexOf(words, from); at >= 0; at = source.indexOf(words, at + 1)) if (isWhole(source, at, at + words.length)) return at;
   return -1;
 }
 
@@ -345,10 +362,13 @@ function locateQuote(text, quote) {
   let from = 0;
   for (const part of quoteParts(quote)) {
     const pattern = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['\u2018\u2019\u201B]").replace(/"/g, '["\u201C\u201D\u201E\u00AB\u00BB]').replace(/-/g, '[-\u2010-\u2015]').replace(/ /g, '\\s+');
-    const match = new RegExp(pattern, 'iu').exec(text.slice(from));
+    const search = new RegExp(pattern, 'giu');
+    search.lastIndex = from;
+    let match;
+    do match = search.exec(text); while (match && !isWhole(text, match.index, search.lastIndex));
     if (!match) return [];
-    spans.push([from + match.index, from + match.index + match[0].length]);
-    from += match.index + match[0].length;
+    from = search.lastIndex;
+    spans.push([match.index, from]);
   }
   return spans;
 }
@@ -363,10 +383,13 @@ function mentionedIds(answer, sources) {
   const text = PROSE(answer).map(([, prose]) => prose).join('\n');
   const known = new Set(sources.map(source => source.id));
   const prefixes = new Set([...known].map(id => /^(.*?)\d+$/.exec(id)?.[1]).filter(prefix => prefix !== undefined && /[A-Za-z]$|[A-Za-z][_-]$/.test(prefix)));
-  const tokens = new Set((text.match(/[A-Za-z0-9_-]+/g) ?? []).filter(token => prefixes.has(/^(.*?)\d+$/.exec(token)?.[1])));
+  const tokensIn = prose => prose.match(/[A-Za-z0-9_-]+/g) ?? [];
+  // A source may itself mention "S24". Words that came from a source are not invented IDs.
+  const supplied = new Set(sources.flatMap(source => tokensIn(source.text)));
+  const tokens = new Set(tokensIn(text).filter(token => prefixes.has(/^(.*?)\d+$/.exec(token)?.[1])));
   return {
     uncited_ids: [...tokens].filter(id => known.has(id) && !answer.evidence.includes(id)),
-    unknown_ids: [...tokens].filter(id => !known.has(id))
+    unknown_ids: [...tokens].filter(id => !known.has(id) && !supplied.has(id))
   };
 }
 
@@ -382,7 +405,7 @@ function checkAnswer(answer, sources) {
 
 function quoteCheck(run) {
   const chosen = selectedRun(run);
-  const sources = chosen.corpus.sources.map(source => ({ id: source.id, plain: plain(source.text) }));
+  const sources = chosen.corpus.sources.map(source => ({ id: source.id, text: source.text, plain: plain(source.text) }));
   const answers = chosen.report.answers.map(answer => checkAnswer(answer, sources));
   const count = status => answers.reduce((sum, answer) => sum + answer.quotes.filter(item => item.status === status).length, 0);
   return {
@@ -419,6 +442,8 @@ try {
   requireThat(corpusPath && reportPath && !extra.length, 'Usage: node check.mjs corpus.json report.json [config.json]');
   const corpus = parseJSON(load(corpusPath)), reply = load(reportPath);
   const config = configPath ? parseJSON(load(configPath)) : DEFAULT_CONFIG;
+  // Problems in the episodes or settings are not the report's fault, so they exit 2 below.
+  configure(corpus, config);
   let report;
   try { report = importReply(reply, corpus, config); }
   catch (error) { console.log(correctionRequest(error.message)); process.exitCode = 1; }

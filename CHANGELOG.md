@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Text with Unicode tag characters, invisible operators, stray variation selectors, joiners beside plain letters, or lone surrogates is now rejected. A corpus that contains them and passed before will fail, and the error gives the code point and position.
+- Text with Unicode tag characters, invisible operators, stray variation selectors, joiners outside emoji and joining scripts, or lone surrogates is now rejected. A corpus that contains them and passed before will fail, and the error gives the code point and position.
 - Report and review errors name the question. File errors say what went wrong.
 - Bounded edition 1.1 asks for exact quotations in double quotation marks, so they can be checked.
 
