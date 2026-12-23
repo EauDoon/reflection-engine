@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { scenario, corpus } from '../support/cli.mjs';
+import { exampleRun } from '../support/run.mjs';
+import { correctionRequest, locateQuote, quotations, quoteCheck, sourceContains } from '../lib/quotes.mjs';
+
+const check = (conclusion, change = run => run) => {
+  const run = exampleRun();
+  run.report.answers[0].conclusion = conclusion;
+  return quoteCheck(change(run));
+};
+const statuses = result => result.answers[0].quotes.map(item => item.status);
+
+test('each quotation is traced to a cited source, an uncited source or nothing', () => {
+  const result = check('"completed four sessions" and "needed a detailed checklist" and "I always give up early" and "lazy"');
+  assert.deepEqual(statuses(result), ['found', 'uncited', 'missing', 'short']);
+  assert.deepEqual(result.answers[0].quotes[1].source_ids, ['S3']);
+  assert.deepEqual(result.counts, { found: 1, uncited: 1, missing: 1, short: 1, unknown_ids: 0 });
+});
+
+test('harmless differences match and changed words do not', () => {
+  const text = 'I don\u2019t rest \u2014 I start   early,\nthen stop.';
+  for (const quote of ["I don't rest", 'START EARLY, then stop', 'I don\u2019t rest \u2026 then stop.', "don't rest - I start [...] stop"]) assert.ok(sourceContains(text, quote), quote);
+  for (const quote of ['I do rest', 'then stop ... start early', 'art early', '...', 'hen stop']) assert.ok(!sourceContains(text, quote), quote);
+  assert.ok(sourceContains('\u6211\u4ECA\u5929\u5F88\u7D2F\u3002', '\u4ECA\u5929\u5F88\u7D2F'));
+});
+
+test('quotation marks are paired without treating inches or apostrophes as quotations', () => {
+  assert.deepEqual(quotations('A 10" shelf, it\'s \u201Cone two\u201D, "three four" and \u00ABcinq six\u00BB.').map(item => item.quote), ['one two', 'three four', 'cinq six']);
+  assert.deepEqual(quotations('An open " mark\n\nnew paragraph "ok then"').map(item => item.quote), ['ok then']);
+});
+
+test('located quotations cover the original characters', () => {
+  const text = 'So I don\u2019t\nrest until late.';
+  assert.deepEqual(locateQuote(text, "don't rest ... late").map(([start, end]) => text.slice(start, end)), ['don\u2019t\nrest', 'late']);
+  assert.deepEqual(locateQuote(text, 'never'), []);
+});
+
+test('invented source IDs and uncited mentions are listed', () => {
+  const [answer] = check('Seen in S1, S3 and S9. Not an ID: E9, 2026.').answers;
+  assert.deepEqual([answer.uncited_ids, answer.unknown_ids], [['S3'], ['S9']]);
+});
+
+test('the correction request names each problem and is empty when there is none', () => {
+  const request = correctionRequest(check('"I always give up early" (S9) and "needed a detailed checklist"'));
+  for (const part of ['"I always give up early" does not appear', 'comes from S3', 'S9 is not a supplied source']) assert.ok(request.includes(part), part);
+  assert.equal(correctionRequest(check('"completed four sessions"')), '');
+  assert.match(correctionRequest('Question 4: Invalid answer status'), /- Question 4/);
+});
+
+test('CLI takes a pasted reply to a quotation result and exits 1 on an invented quotation', () => scenario(({ path, put, run, get }) => {
+  put('corpus.json', corpus);
+  const reply = fileURLToPath(new URL('../examples/synthetic-reply.txt', import.meta.url));
+  run(['import-reply', reply, path('corpus.json'), path('report.json')]);
+  run(['pack-run', path('corpus.json'), path('report.json'), path('run.json')]);
+  const result = run(['check-quotes', path('run.json'), path('quotes.json')], 1);
+  assert.deepEqual(JSON.parse(result.stdout), { found: 5, uncited: 0, missing: 1, short: 0, unknown_ids: 0 });
+  assert.equal(get('quotes.json').answers[1].quotes[0].quote, 'never trust a plan that looks too simple');
+  const fixed = get('run.json');
+  fixed.report.answers[1].conclusion = 'You simplify to begin and add detail to finish.';
+  put('fixed.json', fixed);
+  run(['check-quotes', path('fixed.json'), path('clean.json')]);
+}));
+

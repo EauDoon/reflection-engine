@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
+### Added
+
+- The Studio, a single offline page that prepares episodes, builds the packet, checks the reply and records your decisions.
+- `check-quotes`, which traces each quotation in a report to a cited source, an uncited source or nothing, and lists source IDs that were never supplied.
+- `import-reply`, which extracts and validates the report from a reply that has code fences or surrounding text.
+- An installable LLM skill in `skills/reflection-engine`, with its own copy of the check.
+- `--version`, and a command list grouped by task.
+- Redaction reports terms that matched nothing, that remain in different capitalization, or that appear in a source ID, episode or domain.
+
+### Changed
+
+- Text with Unicode tag characters, invisible operators, stray variation selectors, joiners beside plain letters, or lone surrogates is now rejected. A corpus that contains them and passed before will fail, and the error gives the code point and position.
+- Report and review errors name the question. File errors say what went wrong.
+- Bounded edition 1.1 asks for exact quotations in double quotation marks, so they can be checked.
+
+### Fixed
+
+- Redaction missed an accented name when the term and the text stored the accent differently.
+- Workflow map links broke when `docs` was served as a site.
+- The pull request template showed its YAML header in every new pull request.
+
+### Removed
+
+- The `audits` folder, which held one-time maintenance logs. It remains in the git history.
+
 ## [1.2.0] - 2026-11-26
 
 ### Added in the offline companion

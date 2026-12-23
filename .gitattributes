@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
+docs/index.html linguist-generated=true
+skills/reflection-engine/scripts/check.mjs linguist-generated=true
+skills/reflection-engine/references/* linguist-generated=true

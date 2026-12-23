@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { previewRedaction, redact } from '../lib/redact.mjs';
+import { scenario } from '../support/cli.mjs';
+
+const corpus = text => ({ version: 1, sources: [{ id: 'S1', episode: 'dinner-with-alice', date: null, domain: 'family', kind: 'self-report', text }] });
+
+test('an accented name matches in both stored forms', () => {
+  for (const stored of ['Jos\u00E9', 'Jose\u0301']) for (const term of ['Jos\u00E9', 'Jose\u0301']) {
+    assert.equal(redact(corpus(stored + ' left.'), { version: 1, terms: [term] }).corpus.sources[0].text, '[REDACTED_1] left.');
+  }
+  assert.throws(() => redact(corpus('x'), { version: 1, terms: ['Jos\u00E9', 'Jose\u0301'] }), /unique/);
+});
+
+test('what redaction leaves behind is counted by label', () => {
+  const preview = previewRedaction(corpus('Alice met ALICE and Bob.'), { version: 1, terms: ['Alice', 'Bobby'] });
+  assert.deepEqual(preview.terms, [
+    { label: '[REDACTED_1]', matches: 1, other_case_remaining: 1, metadata_sources: 1 },
+    { label: '[REDACTED_2]', matches: 0, other_case_remaining: 0, metadata_sources: 0 }
+  ]);
+});
+
+test('CLI redaction warns about misses without printing a term', () => scenario(({ path, put, run }) => {
+  put('corpus.json', corpus('Alice met ALICE.')); put('rules.json', { version: 1, terms: ['Alice', 'Zed'] });
+  const { stdout } = run(['redact', path('corpus.json'), path('rules.json'), path('out.json')]);
+  assert.match(stdout, /\[REDACTED_2\]: no exact match/);
+  assert.match(stdout, /\[REDACTED_1\]: still present in different capitalization/);
+  assert.match(stdout, /\[REDACTED_1\]: still present in a source ID, episode or domain/);
+  assert.ok(!/alice|zed/i.test(stdout));
+}));

@@ -1,10 +1,27 @@
 # Contributing
 
-Pull requests are welcome. Open a PR on a feature branch and describe
-the change, the motivation, and how you tested it.
+Pull requests are welcome. For a large change, open a draft pull request early so the scope can be discussed before you build it.
 
-For substantial changes, please open an issue first to discuss scope
-so the change fits the repository's intent.
+## Work on the code
 
-By contributing, you agree your contributions are licensed under the
-MIT License stated in LICENSE.
+There are no packages to install. You need Node.js 22 or later.
+
+```sh
+npm test              # rules, command line and skill folder
+npm run build         # regenerate the Studio and the skill folder
+npm run check         # fail if a generated file is out of date
+npm run test:browser  # drive the Studio in Chrome (set CHROME to its path if needed)
+```
+
+| Edit this | To change |
+| --- | --- |
+| `lib/` | The rules shared by the command line, Studio and skill |
+| `studio/` | The Studio page |
+| `Reflection-Engine-Bounded.md`, `docs/report-contract.md` | What the assistant is told |
+| `skills/reflection-engine/SKILL.md` | The skill's own instructions |
+
+Do not edit `docs/index.html`, or the skill's `references/` and `scripts/`. The build writes them. Leave `Reflection-Engine-v1.3.md` as it is, because it preserves the upstream prompt.
+
+Use synthetic episodes in tests, examples and screenshots. Never commit personal text.
+
+By contributing, you agree that your contributions are licensed under the MIT License in [LICENSE](LICENSE).

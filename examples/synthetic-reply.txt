@@ -1,0 +1,52 @@
+Here is the structured report you asked for.
+
+```json
+{
+  "version": 1,
+  "source_ids": ["S1", "S2", "S3"],
+  "answers": [
+    {
+      "id": 4,
+      "status": "tentative hypothesis",
+      "confidence": 5,
+      "conclusion": "Your practice plan may be longer than it needs to be. When you \"reduced my practice plan to fifteen minutes\", you \"completed four sessions\" (S1). You chose the short plan again a few weeks later (S2).",
+      "evidence": ["S1", "S2"],
+      "counterevidence": "Travel still interrupted the short plan: you \"missed two sessions during travel\" (S2).",
+      "alternative": "A lighter schedule in January could explain the four sessions as well as the shorter plan does.",
+      "action": {
+        "step": "Keep the next practice session to fifteen minutes.",
+        "check": "Note whether the session happened on the day you planned it.",
+        "stop": "Stop if the short session feels unhelpful after three tries."
+      }
+    },
+    {
+      "id": 11,
+      "status": "inference",
+      "confidence": 6,
+      "conclusion": "You simplify to begin and add detail to finish. You say you \"never trust a plan that looks too simple\", yet the short practice plan worked for you (S1).",
+      "evidence": ["S1", "S3"],
+      "counterevidence": "The exhibition had fixed shipping dates, so the \"detailed checklist\" may reflect the task and say little about you (S3).",
+      "alternative": "Practice and exhibitions are different kinds of work, and each may need its own kind of plan.",
+      "action": {
+        "step": "Before the next project, write one line on what the plan must protect.",
+        "check": "See whether that line changed how much detail you added.",
+        "stop": "Stop if it turns into another planning task."
+      }
+    },
+    {
+      "id": 17,
+      "status": "tentative hypothesis",
+      "confidence": 3,
+      "conclusion": "You return after a break. You \"missed two sessions during travel and resumed the following week\" (S2).",
+      "evidence": ["S2"],
+      "counterevidence": "Only one interruption was supplied, so this may not be a pattern.",
+      "alternative": "The end of the trip may have restored your routine without any special effort.",
+      "action": {
+        "step": "Write down the first session you complete after your next interruption.",
+        "check": "Count the days between the interruption and that session.",
+        "stop": "Stop if tracking the gap makes practice feel like a test."
+      }
+    }
+  ]
+}
+```

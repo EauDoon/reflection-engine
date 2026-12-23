@@ -29,7 +29,7 @@ article p{margin:8px 0}footer{padding-block:22px;border-top:1px solid var(--line
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 @media print{html,body{color:#111;background:#fff}header,.surface,#feedback,details,footer,.eyebrow{display:none}small,code,.commands,.inputs,.intro p,a{color:#333}.cards{display:block}article{break-inside:avoid;margin:8px 0}main{max-width:none;padding:0}}
 </style></head><body>
-<header><span class="brand">Reflection Engine</span><a href="https://github.com/EauDoon/reflection-engine">Repository ↗</a></header>
+<header><span class="brand">Reflection Engine</span><span><a href="index.html">Open the Studio</a> &nbsp; <a href="https://github.com/EauDoon/reflection-engine">Repository ↗</a></span></header>
 <main><div class="intro"><span class="eyebrow">OFFLINE COMPANION</span><h1>Evidence workflow</h1><p>Follow a source from a chosen episode to a reviewed decision. Select an artifact to see the files and commands behind it.</p></div>
 <section class="surface" id="surface" aria-label="Interactive workflow map" hidden>
   <div class="canvas"><p class="direction">Input → consuming artifact</p><svg id="drawing" tabindex="0" role="group" aria-label="3D workflow map. Arrows point from each input to the artifact using it. Drag horizontally or use arrow keys to orbit. Choose an artifact in the adjacent selector."></svg>
@@ -43,37 +43,37 @@ article p{margin:8px 0}footer{padding-block:22px;border-top:1px solid var(--line
       <article id="stage-corpus" data-id="corpus" data-xyz="-0.75,0.06,-0.10" data-inputs="" data-phase="Prepare">
         <small>Prepare</small><h3>Source corpus</h3><code>corpus.json</code>
         <p>Collect chosen episodes in a corpus and inspect its dates, domains and repeated text.</p><p class="inputs">Starts with explicitly chosen source episodes.</p>
-        <p class="commands">import-text · inspect · select</p><a href="../docs/source-preparation.md">Source preparation</a>
+        <p class="commands">import-text · inspect · select</p><a href="source-preparation.md">Source preparation</a>
       </article>
       <article id="stage-packet" data-id="packet" data-xyz="-0.38,-0.62,0.42" data-inputs="corpus" data-phase="Prepare">
         <small>Prepare</small><h3>Bounded packet</h3><code>packet.md</code>
         <p>Apply question and source filters. Measure the finished packet, then read the exact file before sharing.</p><p class="inputs">Uses Source corpus.</p>
-        <p class="commands">preview · packet-stats · check-budget · build</p><a href="../docs/configuration.md">Packet configuration</a>
+        <p class="commands">preview · packet-stats · check-budget · build</p><a href="configuration.md">Packet configuration</a>
       </article>
       <article id="stage-receipt" data-id="receipt" data-xyz="0.30,-0.74,-0.28" data-inputs="packet" data-phase="Verify">
         <small>Verify</small><h3>Byte receipt</h3><code>receipt.json</code>
         <p>Bind a receipt to the reviewed packet bytes. Verify it again before using that file.</p><p class="inputs">Uses Bounded packet.</p>
-        <p class="commands">receipt · verify-receipt</p><a href="../docs/receipts.md">Integrity receipts</a>
+        <p class="commands">receipt · verify-receipt</p><a href="receipts.md">Integrity receipts</a>
       </article>
       <article id="stage-report" data-id="report" data-xyz="-0.21,0.46,-0.42" data-inputs="corpus" data-phase="Review">
         <small>Review</small><h3>Structured report</h3><code>report.json</code>
-        <p>Draft a local report or enter a response yourself. Validate answers against the configured corpus.</p><p class="inputs">Uses Source corpus.</p>
-        <p class="commands">draft-report · validate-report</p><a href="../docs/report-contract.md">Report contract</a>
+        <p>Extract the report from an assistant reply, or draft one yourself. Validate answers against the configured corpus.</p><p class="inputs">Uses Source corpus.</p>
+        <p class="commands">import-reply · draft-report · validate-report</p><a href="report-contract.md">Report contract</a>
       </article>
       <article id="stage-run" data-id="run" data-xyz="0.25,0.13,0.55" data-inputs="corpus report" data-phase="Review">
         <small>Review</small><h3>Run snapshot</h3><code>run.json</code>
-        <p>Freeze selected sources, the configuration and the validated report for an evidence map or comparison.</p><p class="inputs">Uses Source corpus and Structured report.</p>
-        <p class="commands">pack-run · evidence-map · compare</p><a href="../docs/follow-up.md">Follow-up comparisons</a>
+        <p>Freeze selected sources, the configuration and the validated report. Then check that every quotation is in the sources.</p><p class="inputs">Uses Source corpus and Structured report.</p>
+        <p class="commands">pack-run · check-quotes · evidence-map · compare</p><a href="follow-up.md">Follow-up comparisons</a>
       </article>
       <article id="stage-review" data-id="review" data-xyz="0.67,-0.18,-0.32" data-inputs="run" data-phase="Review">
         <small>Review</small><h3>Human review</h3><code>review.json</code>
         <p>Record explicit human decisions about each answer. Inspect gaps and export accepted excerpts.</p><p class="inputs">Uses Run snapshot.</p>
-        <p class="commands">review-plan · review-gaps · export-accepted</p><a href="../docs/review-workflow.md">Review decisions</a>
+        <p class="commands">review-plan · review-gaps · export-accepted</p><a href="review-workflow.md">Review decisions</a>
       </article>
       <article id="stage-experiment" data-id="experiment" data-xyz="0.54,0.72,0.12" data-inputs="run review" data-phase="Follow up">
         <small>Follow up</small><h3>Optional experiment</h3><code>experiment.json</code>
         <p>Use a run and its review to plan one accepted action. Record observations and your stop decision.</p><p class="inputs">Uses Run snapshot and Human review.</p>
-        <p class="commands">plan-experiment · append-observation</p><a href="../docs/experiments.md">Experiment records</a>
+        <p class="commands">plan-experiment · append-observation</p><a href="experiments.md">Experiment records</a>
       </article>
 </div></section></main>
 <footer>Reflection Engine · Offline workflow on Daniel Oon’s fork of Kevin Rose’s original prompt.</footer>
