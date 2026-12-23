@@ -2,7 +2,7 @@ import { canonical, MAX_BYTES, object, parseJSON, validateCorpus } from '../lib/
 import { hiddenFormatting, removeHiddenFormatting } from '../lib/hidden.mjs';
 import { configure, DEFAULT_CONFIG } from '../lib/config.mjs';
 import { buildPacket, questions } from '../lib/packet.mjs';
-import { mergeCorpora } from '../lib/preparation.mjs';
+import { combineCorpora, nextNumber } from '../lib/preparation.mjs';
 import { redact } from '../lib/redact.mjs';
 import { importReply } from '../lib/reply.mjs';
 import { selectedRun, snapshotRun } from '../lib/run.mjs';
@@ -149,6 +149,7 @@ function episodeCard(source) {
     h('div', { class: 'row' },
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !off, onchange: event => { state.off[event.target.checked ? 'delete' : 'add'](source.id); changed('settings'); draw(); } }), 'Use in this run'),
       button('Edit', () => {
+        if (state.draft.touched && !confirmed('edit ' + source.id, 'This replaces what you typed in the form.')) return;
         state.editing = source.id;
         state.draft = { text: source.text, date: source.date ?? '', domain: source.domain, kind: source.kind, episode: source.episode };
         draw(); byId('f-what-happened').focus();
@@ -161,10 +162,10 @@ function episodeCard(source) {
 }
 
 function episodeForm() {
-  const { draft } = state, bind = key => event => { draft[key] = event.target.value; changed(); };
+  const { draft } = state, bind = key => event => { draft[key] = event.target.value; draft.touched = true; changed(); };
   const problem = h('div', { role: 'alert' });
   const fail = (message, action) => problem.replaceChildren(h('div', { class: 'error' }, h('p', null, message), action));
-  const nextNumber = 1 + Math.max(0, ...state.sources.flatMap(source => [source.id, source.episode]).map(id => Number(/^[SE](\d{1,9})$/.exec(id)?.[1] ?? 0)));
+  const number = nextNumber(state.sources);
   const submit = () => {
     const hidden = hiddenFormatting(draft.text);
     if (hidden.length) {
@@ -173,7 +174,7 @@ function episodeForm() {
     }
     const previous = state.sources.find(source => source.id === state.editing);
     const source = {
-      id: previous?.id ?? `S${nextNumber}`, episode: draft.episode || (previous && !episodes.includes(previous.episode) ? previous.episode : `E${nextNumber}`), date: draft.date || null,
+      id: previous?.id ?? `S${number}`, episode: draft.episode || (previous && !episodes.includes(previous.episode) ? previous.episode : `E${number}`), date: draft.date || null,
       domain: draft.domain.trim().toLowerCase() || 'general', kind: draft.kind, text: draft.text.trim()
     };
     if (!source.text) return fail('Write what happened first.');
@@ -444,7 +445,7 @@ async function openFile(file) {
     if (state.isExample && hasUnsaved()) throw new Error('Start over before opening your own file, because it replaces the example and what you added to it');
     if (state.isExample) state = freshState();
     const merging = state.sources.length > 0;
-    state.sources = (merging ? mergeCorpora([{ version: 1, sources: state.sources }, value]) : validateCorpus(value)).sources;
+    state.sources = (merging ? combineCorpora({ version: 1, sources: state.sources }, value) : validateCorpus(value)).sources;
     if (merging) changed();
     go('episodes');
     return `${plural(value.sources.length, 'episode')} opened.`;

@@ -26,6 +26,16 @@ test('partly composed letters and invisible shaping still match, and longer lett
   assert.equal(one('A \u{1F600} b Bob, Bob', 'Bob'), 'A \u{1F600} b [REDACTED_1], [REDACTED_1]');
 });
 
+test('a name matches across a line break, either apostrophe and an emoji join', () => {
+  const one = (text, term) => redact(corpus(text), { version: 1, terms: [term] }).corpus.sources[0].text;
+  assert.equal(one('Ana Lee came. Ana\n  Lee left.', 'Ana Lee'), '[REDACTED_1] came. [REDACTED_1] left.');
+  assert.equal(one('O\u2019Brien left', "O'Brien"), '[REDACTED_1] left');
+  assert.equal(one('love \u2764\uFE0F\u200D\u{1F525} ok', '\u{1F525}'), 'love \u2764\uFE0F[REDACTED_1] ok');
+  assert.equal(one('Keep\n\nthis   spacing, Bob', 'Bob'), 'Keep\n\nthis   spacing, [REDACTED_1]');
+  const input = corpus('x'); input.sources[0].episode = 'dinner-ana-lee';
+  assert.equal(previewRedaction(input, { version: 1, terms: ['Ana Lee'] }).terms[0].metadata_sources, 1);
+});
+
 test('what redaction leaves behind is counted by label', () => {
   const preview = previewRedaction(corpus('Alice met ALICE and Bob.'), { version: 1, terms: ['Alice', 'Bobby'] });
   assert.deepEqual(preview.terms, [

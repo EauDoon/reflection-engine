@@ -305,7 +305,7 @@ const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script
 const WORD = /[\p{L}\p{N}]/u;
 
 // Ignore differences a reader would not call a misquotation: case, spacing and quote style.
-const plain = text => text.normalize('NFKC').replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"').replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
+const plain = text => text.normalize('NFKC').replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"').replace(/[\u2010-\u2013]/g, '-').replace(/[\u2014\u2015]/g, ' - ').replace(/\s+/g, ' ').trim().toLowerCase();
 const trimEdges = text => text.replace(/^[\s.,;:!?\u3001\u3002]+|[\s.,;:!?\u3001\u3002]+$/g, '');
 
 // Some marks both open and close, so look at what comes before. A straight mark after a digit means inches.
@@ -316,24 +316,35 @@ function opensAfter(mark, before) {
   return !'\u201D\u00BB'.includes(mark) || /[\s:\/\p{Ps}\p{Pi}\p{Pd}]/u.test(before);
 }
 
+function closingMark(text, start) {
+  const next = marks => { for (let i = start + 1; i < text.length; i++) if (marks.includes(text[i])) return i; return -1; };
+  const open = text[start], end = next(CLOSERS[open]);
+  // A quotation can open with one style and close with another. Do not run on into the next one.
+  const straight = open === '"' ? -1 : text.indexOf('"', start + 1);
+  if (straight > 0 && (end < 0 || straight < end) && !opensAfter('"', text[straight - 1])) return straight;
+  return end < 0 || text.slice(start + 1, end).includes(open) ? next('"\u201C\u201D\u00AB\u00BB\u300D\u300F') : end;
+}
+
 function quotations(text) {
   const found = [];
   for (let i = 0; i < text.length; i++) {
     if (!opensAfter(text[i], text[i - 1] ?? ' ')) continue;
-    let end = i + 1;
-    while (end < text.length && !CLOSERS[text[i]].includes(text[end])) end++;
+    const end = closingMark(text, i);
     const quote = text.slice(i + 1, end);
-    if (end === text.length || /\n\s*\n/.test(quote)) continue;
+    if (end < 0 || /\n\s*\n/.test(quote)) continue;
     if (quote.trim()) found.push({ quote, index: i + 1 });
     i = end;
   }
   return found;
 }
 
-// "art" must not count as quoted from "start".
+// "art" must not count as quoted from "start", nor "I can" from "I can't", nor "5" from "3.5".
 function isWhole(text, start, end) {
-  const joined = (a, b) => a && b && WORD.test(a) && WORD.test(b) && !UNSPACED.test(a) && !UNSPACED.test(b);
-  return !joined(text[start - 1], text[start]) && !joined(text[end - 1], text[end]);
+  const word = character => character !== undefined && WORD.test(character) && !UNSPACED.test(character);
+  const joined = (a, mark, b) => word(a) && word(b) && (/['\u2019\u2010-\u2013-]/.test(mark) || (/[.,]/.test(mark) && /\d/.test(a) && /\d/.test(b)));
+  const possessive = /^['\u2019]s(?![\p{L}\p{N}])/iu.test(text.slice(end, end + 3));
+  return !(word(text[start - 1]) && word(text[start])) && !(word(text[end - 1]) && word(text[end]))
+    && !joined(text[start - 2], text[start - 1] ?? '', text[start]) && (possessive || !joined(text[end - 1], text[end] ?? '', text[end + 1]));
 }
 
 function indexOfWords(source, words, from) {
@@ -357,12 +368,15 @@ function contains(source, quote) {
 
 const sourceContains = (text, quote) => contains(plain(text), quote);
 
+// What each normalized piece may have been in the original text.
+const ORIGINALS = { ' - ': '\\s*[-\u2010-\u2015]\\s*', '-': '[-\u2010-\u2013]', ' ': '\\s+', "'": "['\u2018\u2019\u201B]", '"': '["\u201C\u201D\u201E\u00AB\u00BB]' };
+
 // Where a quotation sits in the original text, for highlighting. Empty when it cannot be placed exactly.
 function locateQuote(text, quote) {
   const spans = [];
   let from = 0;
   for (const part of quoteParts(quote)) {
-    const pattern = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['\u2018\u2019\u201B]").replace(/"/g, '["\u201C\u201D\u201E\u00AB\u00BB]').replace(/-/g, '[-\u2010-\u2015]').replace(/ /g, '\\s+');
+    const pattern = part.replace(/ - |[\s\S]/g, piece => ORIGINALS[piece] ?? piece.replace(/[.*+?^${}()|[\]\\\/]/, '\\$&'));
     const search = new RegExp(pattern, 'giu');
     search.lastIndex = from;
     let match;

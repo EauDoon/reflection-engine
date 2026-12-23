@@ -26,6 +26,16 @@ test('harmless differences match and changed words do not', () => {
   assert.ok(sourceContains('\u6211\u4ECA\u5929\u5F88\u7D2F\u3002', '\u4ECA\u5929\u5F88\u7D2F'));
 });
 
+test('a cut that changes the meaning does not match, and an ordinary cut does', () => {
+  for (const [text, quote] of [["I think I can't do this job.", 'I think I can'], ['It is non-negotiable for me.', 'negotiable for me'], ['It cost 3.5 million for it.', '5 million for it'], ['We sold 1,200 units today', '200 units today']]) assert.ok(!sourceContains(text, quote), quote);
+  for (const [text, quote] of [["my older brother's car", 'my older brother'], ['I rest\u2014I start again', 'I start again'], ['I rest \u2014 I start', 'i rest\u2014i start'], ['In 2024, I left.', 'in 2024'], ['It ended.Then I left', 'then I left']]) assert.ok(sourceContains(text, quote), quote);
+  assert.deepEqual(locateQuote('So: I rest\u2014I start', 'I rest \u2014 I start'), [[4, 18]]);
+});
+
+test('mismatched marks still make a quotation', () => {
+  assert.deepEqual(quotations('He said \u201Cnever trust a plan" and left. "One more\u201D. Then \u201Clast one\u201D.').map(item => item.quote), ['never trust a plan', 'One more', 'last one']);
+});
+
 test('quotation marks are paired without treating inches or apostrophes as quotations', () => {
   assert.deepEqual(quotations('A 10" shelf, it\'s \u201Cone two\u201D, "three four" and \u00ABcinq six\u00BB.').map(item => item.quote), ['one two', 'three four', 'cinq six']);
   assert.deepEqual(quotations('An open " mark\n\nnew paragraph "ok then"').map(item => item.quote), ['ok then']);

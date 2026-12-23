@@ -123,6 +123,9 @@ try {
   await run(`document.querySelector('[aria-label="Edit S2"]').click()`);
   await run(`(() => { const box = document.querySelector('#f-which-event'); box.value = ''; box.dispatchEvent(new Event('change')); })()`);
   await press('Save changes');
+  await type('#f-what-happened', 'Half a thought');
+  await run(`document.querySelector('[aria-label="Edit S1"]').click()`);
+  assert.equal(await run(`document.querySelector('#f-what-happened').value`), 'Half a thought');
   assert.equal(await run(`document.querySelectorAll('.episode')[1].innerText.includes('Same event')`), false);
 
   // Files written by the command line open here, and decisions come back with them.

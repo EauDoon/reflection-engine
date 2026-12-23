@@ -24,8 +24,8 @@ It also lists source IDs that the prose mentions without citing (`uncited_ids`) 
 
 ## What counts as a match
 
-Capitals, spacing, quotation mark style and dash style do not matter. Punctuation at either end is ignored. An ellipsis marks an omission, and the parts must appear in order in one source. A word must match whole, so "art" is not found in "start".
+Capitals, spacing, quotation mark style and dash style do not matter. Punctuation at either end is ignored. An ellipsis marks an omission, and the parts must appear in order in one source. A word must match whole, so "art" is not found in "start" and "I can" is not found in "I can't".
 
-Quotations are text between double quotation marks, guillemets or corner brackets. Single quotation marks are not read, because they look the same as apostrophes. A quotation that contains its own double quotation marks can be split and reported as missing.
+Quotations are text between double quotation marks, guillemets or corner brackets. Single quotation marks are not read, because they look the same as apostrophes. A quotation that contains its own double quotation marks can be split and reported as missing. A mark that never closes is not checked.
 
 The result file repeats the quotations, so keep it private. A match shows that the words came from your source. It does not show that the quotation is in context or that the conclusion is right. Paraphrases are not checked.
