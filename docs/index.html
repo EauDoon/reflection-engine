@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fEWjHg7rLizJ+Sr+B/ejX4CHRrJrNjezkrcnami5kQ4='; style-src 'sha256-I0H/qMS59xpYf9E999rpMJmeAqWISvB+RyOBTWyk8AA='; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-GONqoTu4iwNcMEbylB0RoXO6O2CVZeOFGcpT4gs2mjQ='; style-src 'sha256-Tph415HKSw4gidJB3/2TtNX5zP3DUrV5D2JTiXUJGSk='; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
@@ -101,7 +101,7 @@ mark.missing{background:var(--missing);text-decoration:underline wavy var(--miss
 @media(max-width:400px){.top button{padding-inline:10px;font-size:.88rem}nav button{font-size:.78rem}}
 @media(prefers-reduced-motion:reduce){button:active{transform:none}}
 @media print{
-  :root{color-scheme:light;background:#fff}body{display:block}
+  :root,:root[data-theme]{color-scheme:light;background:#fff}body{display:block}
   .top,nav,footer,.status,.no-print{display:none!important}main{padding:0}
   .answer{break-inside:avoid-page;padding:0 0 20px;border-radius:0}.columns{grid-template-columns:1.2fr 1fr}
   mark{print-color-adjust:exact;-webkit-print-color-adjust:exact}
@@ -155,6 +155,7 @@ function isHidden(character, previous, next) {
     return near.some(side => JOINER.test(side)) || !(near.some(side => JOINING.test(side)) || near.every(side => EMOJI.test(side)));
   }
   // One selector may style the symbol before it. A run of them, or one on most letters, carries data.
+  if (/[\uFE0E\uFE0F]/.test(character) && /\p{Emoji}/u.test(previous ?? '')) return false;
   if (VARIATION.test(character)) return previous === undefined || VARIATION.test(previous) || (LETTER.test(previous) && !VARYING.test(previous));
   return false;
 }
@@ -344,9 +345,12 @@ function fold(text) {
   return { folded, starts, ends };
 }
 
-// A match must end where a letter ends, so "Jose" is not found inside a longer accented letter.
-const matcher = (terms, flags) => new RegExp(`(?:${terms.map(escape).join('|')})(?!\\p{M})`, flags);
-const tally = (text, pattern) => [...fold(text).folded.matchAll(pattern)].length;
+// An accent makes a different letter in these scripts, so "Jose" does not match inside a longer accented one.
+// In others a following mark is a vowel or an ending on the same name, and the match takes it along.
+const ACCENTED = '[\\p{Script=Latin}\\p{Script=Greek}\\p{Script=Cyrillic}]';
+const matcher = (terms, flags) => new RegExp(`(?:${terms.map(escape).join('|')})(?!(?<=${ACCENTED})\\p{M})`, flags);
+const withoutAccents = text => fold(text).folded.normalize('NFD').replace(new RegExp(`(?<=${ACCENTED})\\p{M}+`, 'gu'), '').normalize('NFC');
+const tally = (text, pattern) => [...text.matchAll(pattern)].length;
 
 function replaceMatches(text, pattern, replacement) {
   const { folded, starts, ends } = fold(text);
@@ -385,13 +389,14 @@ function applyRedaction(corpus, rules) {
     return { ...source, text };
   }) };
   validateCorpus(result);
+  const remaining = result.sources.map(source => withoutAccents(source.text.replace(/\[REDACTED_\d+\]/g, '\n')));
   return { corpus: result, counts, terms: terms.map(term => {
-    const anyCase = matcher([term], 'giu');
+    const near = matcher([withoutAccents(term)], 'giu');
     return {
       label: labels.get(term), matches: matches.get(term),
       // Left behind on purpose: matching stays literal and metadata is never rewritten.
-      other_case_remaining: result.sources.reduce((sum, source) => sum + tally(source.text.replace(/\[REDACTED_\d+\]/g, '\n'), anyCase), 0),
-      metadata_sources: result.sources.filter(source => ['id', 'episode', 'domain'].some(key => tally(source[key], anyCase))).length
+      near_matches_remaining: remaining.reduce((sum, text) => sum + tally(text, near), 0),
+      metadata_sources: result.sources.filter(source => ['id', 'episode', 'domain'].some(key => tally(source[key], near))).length
     };
   }) };
 }
@@ -414,7 +419,7 @@ function redactionWarnings(terms) {
   };
   return [
     ...list(term => !term.matches, 'no exact match in any source text.'),
-    ...list(term => term.other_case_remaining, 'still present in different capitalization.'),
+    ...list(term => term.near_matches_remaining, 'still present with different capitals or accents.'),
     ...list(term => term.metadata_sources, 'still present in a source ID, episode or domain, which redaction does not change.')
   ];
 }
@@ -643,16 +648,16 @@ function locateQuote(text, quote) {
 }
 
 // One or two quoted words are as likely to be a label as a quotation.
-const isShort = quote => {
-  const text = quoteParts(quote).join(' ');
-  return UNSPACED.test(text) ? text.length < 4 : text.split(' ').length < 3;
-};
+const isShort = text => UNSPACED.test(text) ? text.length < 4 : text.split(' ').length < 3;
+// Single words picked from a source in order can say anything, so an elided quotation needs longer pieces.
+const isFragmented = parts => parts.length > 1 && parts.some(isShort);
 
 function mentionedIds(answer, sources) {
   const text = PROSE(answer).map(([, prose]) => prose).join('\n');
   const known = new Set(sources.map(source => source.id));
   const prefixes = new Set([...known].map(id => /^(.*?)\d+$/.exec(id)?.[1]).filter(prefix => prefix !== undefined && /[A-Za-z]$|[A-Za-z][_-]$/.test(prefix)));
-  const tokensIn = prose => prose.match(/[A-Za-z0-9_-]+/g) ?? [];
+  // An ID may contain a hyphen. Otherwise a hyphen joins two IDs, as in a range.
+  const tokensIn = prose => (prose.match(/[A-Za-z0-9_-]+/g) ?? []).flatMap(token => known.has(token) ? [token] : [token, ...token.split('-')]);
   // A source may itself mention "S24". Words that came from a source are not invented IDs.
   const supplied = new Set(sources.flatMap(source => tokensIn(source.text)));
   const tokens = new Set(tokensIn(text).filter(token => prefixes.has(/^(.*?)\d+$/.exec(token)?.[1])));
@@ -666,7 +671,8 @@ function checkAnswer(answer, sources) {
   const quotes = PROSE(answer).flatMap(([field, prose]) => quotations(prose).map(({ quote }) => {
     const holders = sources.filter(source => contains(source.plain, quote)).map(source => source.id);
     const cited = holders.filter(id => answer.evidence.includes(id));
-    const status = cited.length ? 'found' : holders.length ? 'uncited' : isShort(quote) ? 'short' : 'missing';
+    const parts = quoteParts(quote);
+    const status = !holders.length ? (isShort(parts.join(' ')) ? 'short' : 'missing') : isFragmented(parts) ? 'fragments' : cited.length ? 'found' : 'uncited';
     return { field, quote, status, source_ids: cited.length ? cited : holders };
   }));
   return { question_id: answer.id, quotes, ...mentionedIds(answer, sources) };
@@ -679,19 +685,20 @@ function quoteCheck(run) {
   const count = status => answers.reduce((sum, answer) => sum + answer.quotes.filter(item => item.status === status).length, 0);
   return {
     version: 1, run_digest: runDigest(chosen),
-    counts: { found: count('found'), uncited: count('uncited'), missing: count('missing'), short: count('short'),
+    counts: { found: count('found'), uncited: count('uncited'), missing: count('missing'), fragments: count('fragments'), short: count('short'),
       unknown_ids: answers.reduce((sum, answer) => sum + answer.unknown_ids.length, 0) },
     answers
   };
 }
 
-const quoteCheckPassed = check => check.counts.missing === 0 && check.counts.unknown_ids === 0;
+const quoteCheckPassed = check => check.counts.missing === 0 && check.counts.fragments === 0 && check.counts.unknown_ids === 0;
 
 // A message to paste back to the assistant. It repeats only what the assistant already wrote.
 function correctionRequest(problem) {
   const lines = typeof problem === 'string' ? [`- ${problem}`] : problem.answers.flatMap(answer => [
     ...answer.quotes.filter(item => item.status === 'missing').map(item => `- Question ${answer.question_id}, ${item.field}: ${JSON.stringify(item.quote)} does not appear in any supplied source.`),
     ...answer.quotes.filter(item => item.status === 'uncited').map(item => `- Question ${answer.question_id}, ${item.field}: ${JSON.stringify(item.quote)} comes from ${item.source_ids.join(', ')}, which the answer does not list as evidence.`),
+    ...answer.quotes.filter(item => item.status === 'fragments').map(item => `- Question ${answer.question_id}, ${item.field}: ${JSON.stringify(item.quote)} is cut into pieces too short to check. Quote at least three words in a row between omissions.`),
     ...answer.unknown_ids.map(id => `- Question ${answer.question_id}: ${id} is not a supplied source.`)
   ]);
   if (!lines.length) return '';
@@ -988,21 +995,22 @@ function namesView() {
       return results.replaceChildren(h('p', { class: 'hint' }, terms.length ? 'Add an episode to see what would change.' : 'Results appear here as you type.'));
     }
     try {
-      const preview = previewRedaction(included(), { version: 1, terms });
+      const result = redact(included(), { version: 1, terms });
       const cell = (count, warn) => h('td', { class: warn ? 'warn' : null }, String(count));
       results.replaceChildren(
         h('div', { class: 'scroll' }, h('table', null,
-          h('thead', null, h('tr', null, ['Term', 'Replaced', 'Left in other capitals', 'Left in area or ID'].map(label => h('th', { scope: 'col' }, label)))),
-          h('tbody', null, preview.terms.map((term, index) => h('tr', null, h('td', null, terms[index]), cell(term.matches, !term.matches), cell(term.other_case_remaining, term.other_case_remaining), cell(term.metadata_sources, term.metadata_sources)))))),
+          h('thead', null, h('tr', null, ['Term', 'Replaced', 'Left in other spellings', 'Left in area or ID'].map(label => h('th', { scope: 'col' }, label)))),
+          h('tbody', null, result.terms.map((term, index) => h('tr', null, h('td', null, terms[index]), cell(term.matches, !term.matches), cell(term.near_matches_remaining, term.near_matches_remaining), cell(term.metadata_sources, term.metadata_sources)))))),
         h('h2', null, 'What the assistant will read'),
-        h('ul', { class: 'episodes' }, redact(included(), { version: 1, terms }).corpus.sources.map(source => h('li', { class: 'episode' }, h('p', { class: 'words' },
+        h('ul', { class: 'episodes' }, result.corpus.sources.map(source => h('li', { class: 'episode' }, h('p', { class: 'words' },
           source.text.split(/(\[REDACTED_\d+\])/).map((part, index) => index % 2 ? h('mark', null, part) : part))))));
     } catch (error) { results.replaceChildren(h('p', { class: 'error' }, error.message + '.')); }
   };
   update();
+  let typing;
   return [
     heading('Hide names', 'Each exact match is replaced with a numbered label in the packet. Your episodes on this page stay as you wrote them.'),
-    field('Names and details to replace, one per line', h('textarea', { rows: 4, value: state.terms, spellcheck: 'false', autocomplete: 'off', oninput: event => { state.terms = event.target.value; changed('settings'); update(); } }), 'Capitals matter, so add each spelling you used. This finds only what you list. It does not make a text anonymous.'),
+    field('Names and details to replace, one per line', h('textarea', { rows: 4, value: state.terms, spellcheck: 'false', autocomplete: 'off', oninput: event => { state.terms = event.target.value; changed('settings'); clearTimeout(typing); typing = setTimeout(update, 200); } }), 'Capitals and accents matter, so add each spelling you used. This finds only what you list. It does not make a text anonymous.'),
     results,
     h('div', { class: 'row' }, button('Read the packet', () => go('packet'), 'primary'))
   ];
@@ -1076,7 +1084,7 @@ const splice = (text, spans) => {
   return [...parts, text.slice(from)];
 };
 
-const FLAGS = { missing: 'not in your episodes', uncited: 'from an episode it did not cite' };
+const FLAGS = { missing: 'not in your episodes', fragments: 'too cut up to check', uncited: 'from an episode it did not cite' };
 function prose(answer, name, text) {
   const results = answer.quotes.filter(item => item.field === name);
   return splice(text, quotations(text).map(({ quote, index }, position) => ({
@@ -1152,11 +1160,12 @@ function answerCard(answer, checked) {
 }
 
 function verdict(counts) {
-  const total = counts.found + counts.uncited + counts.missing;
+  const total = counts.found + counts.uncited + counts.missing + counts.fragments;
   if (!total) return 'The reply quotes nothing long enough to check. Compare its paraphrases with your episodes yourself.';
   const parts = [`${counts.found} of ${plural(total, 'quotation')} ${counts.found === 1 ? 'matches' : 'match'} the episodes cited for them.`];
   if (counts.missing) parts.push(`${counts.missing} ${counts.missing === 1 ? 'is' : 'are'} not in your episodes.`);
   if (counts.uncited) parts.push(`${counts.uncited} ${counts.uncited === 1 ? 'comes' : 'come'} from an episode the answer did not cite.`);
+  if (counts.fragments) parts.push(`${counts.fragments} ${counts.fragments === 1 ? 'is' : 'are'} cut into pieces too short to check.`);
   return parts.join(' ');
 }
 
@@ -1173,8 +1182,8 @@ function reviewView() {
     h('div', { class: 'row no-print' },
       request && button('Copy correction request', () => copy(request, 'Correction request copied. Paste it into the same chat.'), 'primary'),
       button('Check another reply', () => {
-        if (state.dirty.has('review') && !confirmed('replace', 'This clears decisions you have not saved.')) return;
-        state.dirty.delete('review'); state.run = null; state.review = null; state.reply = ''; draw(); byId('f-assistant-reply').focus();
+        if ((state.dirty.has('run') || state.dirty.has('review')) && !confirmed('replace', 'This clears a reply or decisions you have not saved.')) return;
+        state.dirty.delete('run'); state.dirty.delete('review'); state.run = null; state.review = null; state.reply = ''; draw(); byId('f-assistant-reply').focus();
       })),
     ...state.run.report.answers.map((answer, index) => answerCard(answer, check.answers[index])),
     h('section', { class: 'panel no-print' }, h('h2', null, 'Keep your work'),
@@ -1206,9 +1215,11 @@ async function openFile(file) {
   if (file.size > MAX_BYTES) throw new Error('Files can be at most 1 MiB');
   const value = parseJSON(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()));
   if (object(value) && Object.hasOwn(value, 'sources')) {
-    const corpus = state.sources.length && !state.isExample ? mergeCorpora([{ version: 1, sources: state.sources }, value]) : validateCorpus(value);
+    if (state.isExample && hasUnsaved()) throw new Error('Start over before opening your own file, because it replaces the example and what you added to it');
     if (state.isExample) state = freshState();
-    state.sources = corpus.sources;
+    const merging = state.sources.length > 0;
+    state.sources = (merging ? mergeCorpora([{ version: 1, sources: state.sources }, value]) : validateCorpus(value)).sources;
+    if (merging) changed();
     go('episodes');
     return `${plural(value.sources.length, 'episode')} opened.`;
   }

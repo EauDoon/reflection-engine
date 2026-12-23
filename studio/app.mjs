@@ -3,7 +3,7 @@ import { hiddenFormatting, removeHiddenFormatting } from '../lib/hidden.mjs';
 import { configure, DEFAULT_CONFIG } from '../lib/config.mjs';
 import { buildPacket, questions } from '../lib/packet.mjs';
 import { mergeCorpora } from '../lib/preparation.mjs';
-import { previewRedaction, redact } from '../lib/redact.mjs';
+import { redact } from '../lib/redact.mjs';
 import { importReply } from '../lib/reply.mjs';
 import { selectedRun, snapshotRun } from '../lib/run.mjs';
 import { correctionRequest, locateQuote, quotations, quoteCheck } from '../lib/quotes.mjs';
@@ -221,21 +221,22 @@ function namesView() {
       return results.replaceChildren(h('p', { class: 'hint' }, terms.length ? 'Add an episode to see what would change.' : 'Results appear here as you type.'));
     }
     try {
-      const preview = previewRedaction(included(), { version: 1, terms });
+      const result = redact(included(), { version: 1, terms });
       const cell = (count, warn) => h('td', { class: warn ? 'warn' : null }, String(count));
       results.replaceChildren(
         h('div', { class: 'scroll' }, h('table', null,
-          h('thead', null, h('tr', null, ['Term', 'Replaced', 'Left in other capitals', 'Left in area or ID'].map(label => h('th', { scope: 'col' }, label)))),
-          h('tbody', null, preview.terms.map((term, index) => h('tr', null, h('td', null, terms[index]), cell(term.matches, !term.matches), cell(term.other_case_remaining, term.other_case_remaining), cell(term.metadata_sources, term.metadata_sources)))))),
+          h('thead', null, h('tr', null, ['Term', 'Replaced', 'Left in other spellings', 'Left in area or ID'].map(label => h('th', { scope: 'col' }, label)))),
+          h('tbody', null, result.terms.map((term, index) => h('tr', null, h('td', null, terms[index]), cell(term.matches, !term.matches), cell(term.near_matches_remaining, term.near_matches_remaining), cell(term.metadata_sources, term.metadata_sources)))))),
         h('h2', null, 'What the assistant will read'),
-        h('ul', { class: 'episodes' }, redact(included(), { version: 1, terms }).corpus.sources.map(source => h('li', { class: 'episode' }, h('p', { class: 'words' },
+        h('ul', { class: 'episodes' }, result.corpus.sources.map(source => h('li', { class: 'episode' }, h('p', { class: 'words' },
           source.text.split(/(\[REDACTED_\d+\])/).map((part, index) => index % 2 ? h('mark', null, part) : part))))));
     } catch (error) { results.replaceChildren(h('p', { class: 'error' }, error.message + '.')); }
   };
   update();
+  let typing;
   return [
     heading('Hide names', 'Each exact match is replaced with a numbered label in the packet. Your episodes on this page stay as you wrote them.'),
-    field('Names and details to replace, one per line', h('textarea', { rows: 4, value: state.terms, spellcheck: 'false', autocomplete: 'off', oninput: event => { state.terms = event.target.value; changed('settings'); update(); } }), 'Capitals matter, so add each spelling you used. This finds only what you list. It does not make a text anonymous.'),
+    field('Names and details to replace, one per line', h('textarea', { rows: 4, value: state.terms, spellcheck: 'false', autocomplete: 'off', oninput: event => { state.terms = event.target.value; changed('settings'); clearTimeout(typing); typing = setTimeout(update, 200); } }), 'Capitals and accents matter, so add each spelling you used. This finds only what you list. It does not make a text anonymous.'),
     results,
     h('div', { class: 'row' }, button('Read the packet', () => go('packet'), 'primary'))
   ];
@@ -309,7 +310,7 @@ const splice = (text, spans) => {
   return [...parts, text.slice(from)];
 };
 
-const FLAGS = { missing: 'not in your episodes', uncited: 'from an episode it did not cite' };
+const FLAGS = { missing: 'not in your episodes', fragments: 'too cut up to check', uncited: 'from an episode it did not cite' };
 function prose(answer, name, text) {
   const results = answer.quotes.filter(item => item.field === name);
   return splice(text, quotations(text).map(({ quote, index }, position) => ({
@@ -385,11 +386,12 @@ function answerCard(answer, checked) {
 }
 
 function verdict(counts) {
-  const total = counts.found + counts.uncited + counts.missing;
+  const total = counts.found + counts.uncited + counts.missing + counts.fragments;
   if (!total) return 'The reply quotes nothing long enough to check. Compare its paraphrases with your episodes yourself.';
   const parts = [`${counts.found} of ${plural(total, 'quotation')} ${counts.found === 1 ? 'matches' : 'match'} the episodes cited for them.`];
   if (counts.missing) parts.push(`${counts.missing} ${counts.missing === 1 ? 'is' : 'are'} not in your episodes.`);
   if (counts.uncited) parts.push(`${counts.uncited} ${counts.uncited === 1 ? 'comes' : 'come'} from an episode the answer did not cite.`);
+  if (counts.fragments) parts.push(`${counts.fragments} ${counts.fragments === 1 ? 'is' : 'are'} cut into pieces too short to check.`);
   return parts.join(' ');
 }
 
@@ -406,8 +408,8 @@ function reviewView() {
     h('div', { class: 'row no-print' },
       request && button('Copy correction request', () => copy(request, 'Correction request copied. Paste it into the same chat.'), 'primary'),
       button('Check another reply', () => {
-        if (state.dirty.has('review') && !confirmed('replace', 'This clears decisions you have not saved.')) return;
-        state.dirty.delete('review'); state.run = null; state.review = null; state.reply = ''; draw(); byId('f-assistant-reply').focus();
+        if ((state.dirty.has('run') || state.dirty.has('review')) && !confirmed('replace', 'This clears a reply or decisions you have not saved.')) return;
+        state.dirty.delete('run'); state.dirty.delete('review'); state.run = null; state.review = null; state.reply = ''; draw(); byId('f-assistant-reply').focus();
       })),
     ...state.run.report.answers.map((answer, index) => answerCard(answer, check.answers[index])),
     h('section', { class: 'panel no-print' }, h('h2', null, 'Keep your work'),
@@ -439,9 +441,11 @@ async function openFile(file) {
   if (file.size > MAX_BYTES) throw new Error('Files can be at most 1 MiB');
   const value = parseJSON(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()));
   if (object(value) && Object.hasOwn(value, 'sources')) {
-    const corpus = state.sources.length && !state.isExample ? mergeCorpora([{ version: 1, sources: state.sources }, value]) : validateCorpus(value);
+    if (state.isExample && hasUnsaved()) throw new Error('Start over before opening your own file, because it replaces the example and what you added to it');
     if (state.isExample) state = freshState();
-    state.sources = corpus.sources;
+    const merging = state.sources.length > 0;
+    state.sources = (merging ? mergeCorpora([{ version: 1, sources: state.sources }, value]) : validateCorpus(value)).sources;
+    if (merging) changed();
     go('episodes');
     return `${plural(value.sources.length, 'episode')} opened.`;
   }

@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `import-reply`, which extracts and validates the report from a reply that has code fences or surrounding text.
 - An installable LLM skill in `skills/reflection-engine`, with its own copy of the check.
 - `--version`, and a command list grouped by task.
-- Redaction reports terms that matched nothing, that remain in different capitalization, or that appear in a source ID, episode or domain.
+- Redaction reports terms that matched nothing, that remain with different capitals or accents, or that appear in a source ID, episode or domain.
 
 ### Changed
 

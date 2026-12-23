@@ -16,7 +16,7 @@ test('each quotation is traced to a cited source, an uncited source or nothing',
   const result = check('"completed four sessions" and "needed a detailed checklist" and "I always give up early" and "lazy"');
   assert.deepEqual(statuses(result), ['found', 'uncited', 'missing', 'short']);
   assert.deepEqual(result.answers[0].quotes[1].source_ids, ['S3']);
-  assert.deepEqual(result.counts, { found: 1, uncited: 1, missing: 1, short: 1, unknown_ids: 0 });
+  assert.deepEqual(result.counts, { found: 1, uncited: 1, missing: 1, fragments: 0, short: 1, unknown_ids: 0 });
 });
 
 test('harmless differences match and changed words do not', () => {
@@ -43,14 +43,19 @@ test('located quotations cover the original characters', () => {
   assert.deepEqual(locateQuote('She was late. He was late.', 'he was late'), [[14, 25]]);
 });
 
+test('a quotation assembled from scattered words is not accepted', () => {
+  assert.deepEqual(statuses(check('"I...plan...four" and "I reduced my ... completed four sessions"')), ['fragments', 'found']);
+});
+
 test('invented source IDs and uncited mentions are listed', () => {
   const [answer] = check('Seen in S1, S3 and S9. Not an ID: E9, 2026.').answers;
   assert.deepEqual([answer.uncited_ids, answer.unknown_ids], [['S3'], ['S9']]);
+  assert.deepEqual(check('See S1-S8.').answers[0].unknown_ids, ['S8']);
 });
 
 test('a name that looks like an ID is not reported when it came from a source', () => {
   const result = check('You "bought a Galaxy S24" (S1).', run => { run.corpus.sources[0].text = 'I bought a Galaxy S24.'; return run; });
-  assert.deepEqual(result.counts, { found: 1, uncited: 0, missing: 0, short: 0, unknown_ids: 0 });
+  assert.deepEqual(result.counts, { found: 1, uncited: 0, missing: 0, fragments: 0, short: 0, unknown_ids: 0 });
 });
 
 test('the correction request names each problem and is empty when there is none', () => {
@@ -66,7 +71,7 @@ test('CLI takes a pasted reply to a quotation result and exits 1 on an invented 
   run(['import-reply', reply, path('corpus.json'), path('report.json')]);
   run(['pack-run', path('corpus.json'), path('report.json'), path('run.json')]);
   const result = run(['check-quotes', path('run.json'), path('quotes.json')], 1);
-  assert.deepEqual(JSON.parse(result.stdout), { found: 5, uncited: 0, missing: 1, short: 0, unknown_ids: 0 });
+  assert.deepEqual(JSON.parse(result.stdout), { found: 5, uncited: 0, missing: 1, fragments: 0, short: 0, unknown_ids: 0 });
   assert.equal(get('quotes.json').answers[1].quotes[0].quote, 'never trust a plan that looks too simple');
   const fixed = get('run.json');
   fixed.report.answers[1].conclusion = 'You simplify to begin and add detail to finish.';

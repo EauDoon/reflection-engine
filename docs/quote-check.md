@@ -17,9 +17,10 @@ node reflection.mjs check-quotes run.json quote-check.json
 | `found` | The words are in a source that the answer cites |
 | `uncited` | The words are in a selected source that the answer does not cite |
 | `missing` | The words are in no selected source |
+| `fragments` | The words are in one source in this order, but an omission leaves a piece shorter than three words |
 | `short` | One or two words that match no source. They may be a label, so read them yourself |
 
-It also lists source IDs that the prose mentions without citing (`uncited_ids`) and IDs that you never supplied (`unknown_ids`). The exit code is 1 when a quotation is missing or an ID is unknown.
+It also lists source IDs that the prose mentions without citing (`uncited_ids`) and IDs that you never supplied (`unknown_ids`). The exit code is 1 when a quotation is missing or in fragments, or an ID is unknown.
 
 ## What counts as a match
 

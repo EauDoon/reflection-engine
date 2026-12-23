@@ -89,7 +89,7 @@ mark.missing{background:var(--missing);text-decoration:underline wavy var(--miss
 @media(max-width:400px){.top button{padding-inline:10px;font-size:.88rem}nav button{font-size:.78rem}}
 @media(prefers-reduced-motion:reduce){button:active{transform:none}}
 @media print{
-  :root{color-scheme:light;background:#fff}body{display:block}
+  :root,:root[data-theme]{color-scheme:light;background:#fff}body{display:block}
   .top,nav,footer,.status,.no-print{display:none!important}main{padding:0}
   .answer{break-inside:avoid-page;padding:0 0 20px;border-radius:0}.columns{grid-template-columns:1.2fr 1fr}
   mark{print-color-adjust:exact;-webkit-print-color-adjust:exact}
