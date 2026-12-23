@@ -5,17 +5,28 @@ import { requireThat, readJSON, validateCorpus, writeNew, writeJSONNew } from '.
 import { configure, DEFAULT_CONFIG } from './lib/config.mjs';
 import { buildPacket } from './lib/packet.mjs';
 import { validateReport } from './lib/report.mjs';
-import { redact } from './lib/redact.mjs';
+import { redact, redactionWarnings } from './lib/redact.mjs';
 import { receiptFor, verifyReceipt } from './lib/receipt.mjs';
 import { compareRuns } from './lib/compare.mjs';
-import { runWorkflow, WORKFLOW_COMMANDS } from './lib/workflows.mjs';
+import { runWorkflow } from './lib/workflows.mjs';
+import { GROUPS } from './lib/help.mjs';
 const args = process.argv.slice(2);
+const local = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+// Paths can be private, so say what went wrong without repeating them.
+const FILE_ERRORS = {
+  EEXIST: 'The output file already exists. Choose a new filename',
+  ENOENT: 'A named file or folder does not exist',
+  EACCES: 'Permission denied', EPERM: 'Permission denied',
+  EISDIR: 'A folder was named where a file is needed',
+  ENOSPC: 'The disk is full'
+};
 try {
-  if (args.length === 1 && ['--help','-h'].includes(args[0])) {
-    console.log('Commands: help, packet-stats, check-budget, validate-corpus, build, redact, receipt, verify-receipt, validate-report, compare, ' + WORKFLOW_COMMANDS.join(', ') + '. Run node reflection.mjs help <command> for positional arguments.');
+  if (args.length === 1 && ['--help','-h','help'].includes(args[0])) {
+    console.log('Usage: node reflection.mjs <command> [files]\n\n' + GROUPS.map(([title, commands]) => title + '\n' + Object.entries(commands).map(([name, purpose]) => '  ' + name.padEnd(21) + purpose).join('\n')).join('\n\n') + '\n\nRun node reflection.mjs help <command> for positional arguments.');
+  } else if (args.length === 1 && args[0] === '--version') {
+    console.log(JSON.parse(local('./package.json')).version);
   } else if (args[0] === 'help' && args.length === 2) {
-    const reference = readFileSync(new URL('./docs/offline.md', import.meta.url), 'utf8');
-    const usage = reference.split(/\r?\n/).find(line => line.split(' ')[2] === args[1] && line.startsWith('node reflection.mjs '));
+    const usage = local('./docs/offline.md').split(/\r?\n/).find(line => line.split(' ')[2] === args[1] && line.startsWith('node reflection.mjs '));
     requireThat(usage, 'Unknown command. Run node reflection.mjs --help for the command list.');
     console.log(usage);
   } else if (args[0] === 'packet-stats' && [2, 3].includes(args.length)) {
@@ -46,6 +57,7 @@ try {
     const result = redact(readJSON(args[1]), readJSON(args[2]));
     writeJSONNew(args[3], result.corpus);
     console.log('Redacted corpus created; ' + result.count + ' literal substitutions. Review remaining identifying details.');
+    for (const warning of redactionWarnings(result.terms)) console.log('Check: ' + warning);
   } else if (args[0] === 'receipt' && args.length === 3) {
     writeNew(args[2], JSON.stringify(receiptFor(args[1]), null, 2) + '\n');
     console.log('Exact-byte receipt created.');
@@ -57,6 +69,6 @@ try {
     console.log('Run comparison created. Interpret changes against source evidence.');
   } else { throw new Error('Invalid command or arguments. Run node reflection.mjs --help for all commands or node reflection.mjs help <command> for usage.'); }
 } catch (error) {
-  console.error(`Error: ${error.code ? 'File operation failed (' + error.code + ')' : error.message}`);
+  console.error(`Error: ${error.code ? (FILE_ERRORS[error.code] ?? 'File operation failed') + ' (' + error.code + ')' : error.message}`);
   process.exitCode = 1;
 }

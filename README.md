@@ -1,45 +1,86 @@
 # Reflection Engine
 
-[![build](https://img.shields.io/github/actions/workflow/status/EauDoon/reflection-engine/offline.yml?branch=main)](https://github.com/EauDoon/reflection-engine/actions)
-[![license](https://img.shields.io/github/license/EauDoon/reflection-engine)](https://github.com/EauDoon/reflection-engine/blob/main/LICENSE)
-[![last commit](https://img.shields.io/github/last-commit/EauDoon/reflection-engine)](https://github.com/EauDoon/reflection-engine)
+[![Tests](https://img.shields.io/github/actions/workflow/status/EauDoon/reflection-engine/offline.yml?branch=main&label=tests)](https://github.com/EauDoon/reflection-engine/actions/workflows/offline.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-1d5a45)](LICENSE)
 
-Use a few episodes you choose to reflect on a question. This fork’s bounded edition asks for evidence and flags uncertainty. Kevin Rose’s [original 22-question prompt](Reflection-Engine-v1.3.md) remains available separately.
+Ask an AI assistant what it sees in a few episodes of your life, then check its answer against your own words. An assistant can quote you saying something you never said. This project finds those quotations.
 
-## Quick start
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-dark.png">
+  <img src="docs/images/studio-light.png" alt="The Studio opening screen. A fictional reply quotes the words never trust a plan that looks too simple, and the page marks them as not in your episodes." width="900">
+</picture>
 
-Copy this into your assistant. No install needed.
+It is a fork of [Kevin Rose's 22-question prompt](https://github.com/kropdx/reflection-engine), which reads as much of your history as the assistant can reach. This edition uses only the episodes you choose.
+
+## Choose how to run it
+
+| You want to | Use | You need |
+| --- | --- | --- |
+| Prepare, send and check in one place | [The Studio](#the-studio) | A browser |
+| Stay inside your assistant | [The LLM skill](#the-llm-skill) | An assistant that supports skills |
+| Paste one prompt | [The prompt](#the-prompt) | Any assistant |
+| Script it or keep records | [The command line](#the-command-line) | Node.js 22 or later |
+
+### The Studio
+
+[Download the repository](https://github.com/EauDoon/reflection-engine/archive/refs/heads/main.zip), unzip it and open `docs/index.html`. Select **See an example** for a fictional run.
+
+1. Add episodes, pick questions and list any names to hide.
+2. Read the packet and paste it into your assistant.
+3. Paste the reply back. The page places each quotation beside its source, marks the ones it cannot find, and writes a correction request to send back.
+4. Accept, reject or defer each answer, and save the result.
+
+The page is one file. Its security policy blocks network requests, and it stores nothing after you close it.
+
+### The LLM skill
+
+Copy the folder [`skills/reflection-engine`](skills/reflection-engine) into the place where your assistant keeps skills. For Claude Code, that is `~/.claude/skills/`. For the Claude apps, zip the folder and upload it as a skill. The folder works on its own and follows the open `SKILL.md` format.
+
+Then ask, for example: "Reflect on these three notes." The skill answers from those notes, runs the quotation check, and corrects itself before it shows you the result. It stays out of ordinary chat.
+
+### The prompt
+
+Copy this into your assistant:
 
 ```text
-Read https://github.com/EauDoon/reflection-engine/blob/main/Reflection-Engine-Bounded.md. Adapt its instructions to my assistant before saving a reusable rule. Use it only when I ask for reflection on episodes I provide; never during ordinary chat. If rules aren’t supported, give me a prompt called “Start bounded reflection.”
+Read https://github.com/EauDoon/reflection-engine/blob/main/Reflection-Engine-Bounded.md and follow it for this conversation only.
 
-Use only episodes I supply for this run, never my history, memory, accounts or other files. Ask for missing source and episode IDs, dates (or “unknown”) and domains. Unless I choose questions, use the default three. Cite my sources, consider alternative explanations, and say “insufficient evidence” when appropriate.
+Use only episodes I supply here, never my history, memory, accounts or other files. Ask for missing dates (or "unknown") and areas of life. Unless I choose questions, use the default three. Cite my sources, consider alternative explanations, and say "insufficient evidence" when appropriate.
 ```
 
-If your assistant can’t open the link, download the [bounded edition](Reflection-Engine-Bounded.md) using **Download raw file** and attach it instead. [How to label episodes](docs/corpus.md). Review the citations and reject interpretations that don’t fit.
+If the assistant cannot open links, attach the [bounded edition](Reflection-Engine-Bounded.md) instead. This route has no automatic check, so compare the quotations yourself.
 
-## Prepare a packet locally
+### The command line
 
-This optional tool requires Node.js 22 or later. No packages, credentials or model calls. From the repository directory, try the fictional example:
+There is nothing to install. From the repository folder, find the invented quotation in the fictional reply:
 
 ```sh
-node reflection.mjs validate-corpus examples/synthetic-corpus.json
-node reflection.mjs build examples/synthetic-corpus.json /path/to/private/new-packet.md
+node reflection.mjs import-reply examples/synthetic-reply.txt examples/synthetic-corpus.json ../report.json
+node reflection.mjs pack-run examples/synthetic-corpus.json ../report.json ../run.json
+node reflection.mjs check-quotes ../run.json ../quotes.json
 ```
 
-Use an existing private folder and a new filename. Quote paths with spaces (Windows example: `"C:\your-private-folder\new-packet.md"`). For your own run, copy the [empty corpus](templates/corpus.json) outside this repository. The tool prepares a packet; it doesn’t analyze you. Read the whole packet before sharing.
+The last command prints `"missing":1` and exits with code 1. The files go in the parent folder because personal files do not belong in this repository. Run `node reflection.mjs --help` for all commands.
+
+## Guides
 
 | Task | Guide |
 | --- | --- |
-| Explore the process offline | [Workflow map](docs/architecture.html) (open from a local copy) |
-| Import, select or redact sources | [Preparation](docs/source-preparation.md) · [Configuration](docs/configuration.md) · [Redaction](docs/redaction.md) |
-| Check packet size or verify a reviewed file | [Commands and preflight](docs/offline.md) · [Integrity receipts](docs/receipts.md) |
-| Check a report, compare runs or try one optional action | [Report format](docs/report-contract.md) · [Review](docs/review-workflow.md) · [Comparison](docs/follow-up.md) · [Experiments](docs/experiments.md) |
+| Write good episodes | [Corpus format](docs/corpus.md) |
+| Import, select or redact | [Preparation](docs/source-preparation.md), [Configuration](docs/configuration.md), [Redaction](docs/redaction.md) |
+| Check a reply | [Quotation check](docs/quote-check.md), [Report format](docs/report-contract.md) |
+| Record your own verdict | [Review](docs/review-workflow.md), [Experiments](docs/experiments.md), [Comparison](docs/follow-up.md) |
+| See every command and limit | [Command reference](docs/offline.md), [Receipts](docs/receipts.md) |
+| See how the files connect | [Workflow map](docs/architecture.html), opened from your copy |
 
-## Boundaries and privacy
+## What it cannot do
 
-The local tool makes no network calls. Uploading a packet shares it under your provider’s policies. Keep personal files outside this public repo. Redaction doesn’t guarantee anonymity, and validation checks references, not conclusions. A prompt can’t guarantee retention limits or that a model will ignore instructions embedded in sources. This is reflection, not therapy, a diagnosis or a validated assessment.
+- A matched quotation shows that the words are yours. It does not show that the interpretation is right. Paraphrases are not checked.
+- The local tools make no network requests, but pasting a packet into an assistant shares it under that provider's policies.
+- Hiding names replaces the exact terms you list. It does not make a text anonymous.
+- A prompt cannot force a model to ignore instructions inside your notes. Read the reply before you rely on it.
+- This is reflection. It is not therapy, a diagnosis or a validated assessment.
 
-## Original edition and attribution
+## Original edition and credit
 
-Choose the bounded edition **or** [upstream v1.3](Reflection-Engine-v1.3.md), not both: v1.3 asks for a broader history. Original prompt by Kevin Rose ([upstream repository](https://github.com/kropdx/reflection-engine), [X](https://x.com/kevinrose), [Instagram](https://instagram.com/kevinrose)). See [LICENSE](LICENSE).
+[Upstream v1.3](Reflection-Engine-v1.3.md) is preserved unchanged. Use it or the bounded edition for a run, since v1.3 asks for your wider history. The original prompt and all 22 questions are by Kevin Rose ([repository](https://github.com/kropdx/reflection-engine), [X](https://x.com/kevinrose), [Instagram](https://instagram.com/kevinrose)). Code and prompts are under the [MIT license](LICENSE). The Studio embeds Schibsted Grotesk and Literata under the [SIL Open Font License](studio/fonts).

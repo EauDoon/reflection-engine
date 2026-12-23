@@ -11,7 +11,13 @@ https://github.com/kropdx/reflection-engine
 The prompt body in Reflection-Engine-v1.3.md and the original README are
 Kevin Rose's work from upstream commit a0a0c68.
 
-Fork additions (bounded edition and the local offline companion in
-reflection.mjs, plus the supporting docs, examples, templates, and tests)
+Fork additions (bounded edition, the local offline companion in
+reflection.mjs, the Studio, the skill, plus the supporting docs, examples,
+templates, and tests)
 are by Daniel Oon and are licensed under the MIT License. See LICENSE
 for the full permission notice.
+
+The Studio page embeds two fonts under the SIL Open Font License 1.1:
+Schibsted Grotesk (Copyright 2023 The Schibsted-Grotesk Project Authors) and
+Literata (Copyright 2017 The Literata Project Authors). The full licenses are
+in studio/fonts.

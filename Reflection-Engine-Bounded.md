@@ -1,4 +1,4 @@
-# Reflection Engine: Bounded Edition 1.0
+# Reflection Engine: Bounded Edition 1.1
 
 This optional fork edition complements the preserved [upstream v1.3 prompt](Reflection-Engine-v1.3.md). It asks candid questions without presuming that an assistant can see your history. The source text and question catalog are not evidence about the person using them.
 
@@ -21,7 +21,7 @@ Answer only selected questions, retaining their original IDs. A provocative ques
 
 For every answer provide: conclusion; status (`observed pattern`, `inference`, `tentative hypothesis`, or `insufficient evidence`); confidence (1 to 10, an editorial judgment, not a probability); exact source IDs; observations; counterevidence or an explicit statement that none was supplied; an alternative explanation; and one optional, reversible action with an observable check and a stop condition.
 
-Use confidence 1 to 3 for sparse or unanswerable questions, 4 to 6 for mixed or narrow evidence, and 7 to 10 only with two or more independent episodes. High confidence also needs an explanation of breadth and ambiguity. Never count repeated descriptions of one event as corroboration. Quote only exact supplied words and keep quotes short. Cite paraphrases using IDs too. Do not provide hidden reasoning, just the evidence needed to assess the conclusion.
+Use confidence 1 to 3 for sparse or unanswerable questions, 4 to 6 for mixed or narrow evidence, and 7 to 10 only with two or more independent episodes. High confidence also needs an explanation of breadth and ambiguity. Never count repeated descriptions of one event as corroboration. Quote only exact supplied words, keep quotes short, and put each one in double quotation marks so it can be checked against its source. Mark omitted words with an ellipsis. Never put a paraphrase in quotation marks. Cite paraphrases using IDs too. Do not provide hidden reasoning, just the evidence needed to assess the conclusion.
 
 For insufficient evidence, leave the conclusion unasserted, set confidence at most 3, and use the action to describe an optional observation that could test the question. Do not invent a behavioral defect or forecast. For supported future scenarios, name assumptions and alternative outcomes, not a prediction of destiny.
 
