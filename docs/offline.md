@@ -32,6 +32,8 @@ node reflection.mjs review-plan run.json new-review.json
 node reflection.mjs evidence-map run.json new-map.json
 node reflection.mjs review-gaps run.json review.json new-gaps.json
 node reflection.mjs validate-review run.json review.json
+node reflection.mjs review-diff run.json before.json after.json new-diff.json
+node reflection.mjs combine-reviews run.json base.json left.json right.json new-review.json
 node reflection.mjs review-summary run.json review.json new-summary.md
 node reflection.mjs export-accepted run.json review.json new-excerpt.md
 node reflection.mjs plan-experiment run.json review.json 4 new-experiment.json
@@ -45,6 +47,22 @@ Square brackets indicate an optional argument; do not type them. Use the same co
 Limits: JSON inputs at most 1 MiB and 128 nested containers, 200 sources, 20000 characters per source; receipt inputs at most 8 MiB. JSON files must contain valid UTF-8 and unique keys in every object, including names written using Unicode escapes. Duplicate fields are rejected before configuration or filtering, so an ambiguous domain or exclusion cannot silently take the last value. An optional UTF-8 BOM is accepted. Invalid bytes are rejected instead of being replaced in the evidence. Text with characters that a reader cannot see is rejected with the code point and position: control codes, zero-width and direction marks, Unicode tag characters, stray variation selectors, and joiners outside emoji and the scripts that use them, such as Arabic, Persian and Indic scripts. A large corpus may exceed a provider's context window despite passing local checks. Build a narrower run when necessary. Comparison bundles repeat corpus and report data and share the 1 MiB limit. Split a large run into smaller selected corpora rather than bypassing the bounds.
 
 JSON and receipt packet inputs are opened once and checked as regular files using that descriptor. Reads stop at the respective 1 MiB or 8 MiB limit plus one overflow-detection byte, even if the file grows after its size check. POSIX opens are nonblocking so a FIFO cannot wait indefinitely for a writer. The descriptor closes on success and failure. This bounds ingestion; it does not make a concurrently edited file an immutable snapshot.
+
+### Compare and recover review edits
+
+Use `review-diff` to see what changed between two reviews of one run. It
+shows changed decisions, evidence checks added or removed, counterevidence
+checks and whether a note changed. It omits note text. Keep this file
+private because it contains source IDs.
+
+If two copies of the same review were edited separately, supply the common
+original as `base.json` and the edited copies as `left.json` and `right.json`.
+`combine-reviews` keeps each decision and its checks together. Identical
+edits count once. Changes to different questions can coexist. If both
+copies change the same question differently, the command lists conflicting
+question numbers and writes nothing. Reconcile those questions by hand
+in fresh copies before retrying. All inputs must validate against the same
+run. Check the new file with `review-diff` before relying on it.
 
 ## Inspect a packet before writing it
 
