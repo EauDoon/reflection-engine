@@ -63,3 +63,55 @@ test('experiment review requires a recorded acceptance snapshot bound to the sam
   run(['review-experiment', path('run.json'), path('rejected.json'), path('observed.json'), path('stopped.md')]);
   const summary = readFileSync(path('stopped.md'), 'utf8'); assert.match(summary, /no longer accepts/); assert.match(summary, /Synthetic observation retained/);
 }));
+
+function pendingTrial({ put, path, run, get }) {
+  const input = put('trial-run.json', exampleRun());
+  run(['review-plan', input, path('unread.json')]);
+  const review = get('unread.json');
+  Object.assign(review.decisions[0], { decision: 'accept', note: 'Synthetic trial.', checked_sources: ['S1', 'S2'], counterevidence_checked: true });
+  const accepted = put('accepted.json', review);
+  const plan = path('trial.json');
+  run(['plan-experiment', input, accepted, '4', plan]);
+  return [input, accepted, plan];
+}
+
+const later = { reviewed: '2026-03-05', decision: 'adjust', reason: 'Adjust the day.', alternative: 'The timing may be incidental.' };
+const entry = date => ({ version: 1, started: '2026-03-01', observation: { date, kind: 'observation', note: 'Synthetic trial note.' }, outcome: null });
+
+test('a batch validates each transition before writing any observations', () => scenario(files => {
+  const { put, path, get, run } = files;
+  const trial = pendingTrial(files);
+  const a = entry('2026-03-02'), b = entry('2026-03-03');
+  const command = (items, dest) => ['append-observations', ...trial, put('entries.json', items), path(dest)];
+  const result = run(command([a, b], 'pair.json'));
+  assert.ok(!result.stdout.includes(a.observation.note));
+  assert.deepEqual(get('pair.json').observations, [a.observation, b.observation]);
+  assert.deepEqual(get('trial.json').observations, []);
+  for (const invalid of [[], [b, a], [a, { ...b, started: b.observation.date }], [{ ...a, outcome: later }, b], Array(31).fill(a)]) {
+    run(command(invalid, 'invalid.json'), 1);
+    assert.ok(!existsSync(path('invalid.json')));
+  }
+  run(command([a], 'pair.json'), 1);
+  assert.equal(get('pair.json').observations.length, 2);
+}));
+
+test('a later outcome preserves the observations and a stop needs no invented trial', () => scenario(files => {
+  const { put, path, get, run } = files;
+  const [input, accepted, plan] = pendingTrial(files);
+  const finish = (trial, decision, output, review = accepted) =>
+    ['finish-experiment', input, review, trial, put('decision.json', decision), path(output)];
+  run(finish(plan, later, 'bad.json'), 1);
+  run(['append-observation', input, accepted, plan, put('one.json', entry('2026-03-03')), path('open.json')]);
+  run(finish(path('open.json'), { ...later, reviewed: '2026-03-02' }, 'bad.json'), 1);
+  run(finish(path('open.json'), later, 'done.json'));
+  assert.deepEqual(get('done.json'), { ...get('open.json'), ...later });
+  run(finish(path('done.json'), later, 'bad.json'), 1);
+  const review = get('accepted.json');
+  review.decisions[0].decision = 'reject';
+  const rejected = put('rejected.json', review);
+  run(finish(path('open.json'), later, 'bad.json', rejected), 1);
+  run(finish(plan, { ...later, decision: 'stop' }, 'stopped.json', rejected));
+  assert.equal(get('stopped.json').started, null);
+  assert.deepEqual(get('stopped.json').observations, []);
+  assert.ok(!existsSync(path('bad.json')));
+}));
