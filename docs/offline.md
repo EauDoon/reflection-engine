@@ -6,6 +6,8 @@ Run `node reflection.mjs --help` to see the commands. Arguments are positional; 
 node reflection.mjs help <command>
 node reflection.mjs packet-stats corpus.json [config.json]
 node reflection.mjs check-budget <max-bytes> corpus.json [config.json]
+node reflection.mjs budget-options <max-bytes> corpus.json [config.json]
+node reflection.mjs split-budget <max-bytes> <batch-number> corpus.json new-selection.json [config.json]
 node reflection.mjs validate-corpus corpus.json
 node reflection.mjs questions new-questions.json
 node reflection.mjs selection-plan corpus.json new-selection.json [config.json]
@@ -51,6 +53,12 @@ Run `node reflection.mjs help build` to print the documented arguments for one c
 `packet-stats` writes one JSON object to standard output. It counts selected and omitted sources, selected episodes, undated selected sources, and questions. It measures the final UTF-8 packet, including instructions, escaping, formatting, and the selected report contract. The output omits prose, labels, paths, and identifiers. Supply the same configuration to `build` to reproduce the measurement.
 
 `check-budget` compares the same byte count with a caller-supplied positive whole number. An exact fit passes. The result contains `packet_bytes`, `limit_bytes`, and `within_budget`. Exit code 1 with a JSON result means the packet exceeded the ceiling. Invalid input produces an error on standard error instead. Both commands leave the filesystem untouched. A byte ceiling measures file size and provides no estimate of a provider's token budget.
+
+If the packet is too large, run `budget-options` with the same limit, corpus and configuration. Each option measures the packet with one entire episode omitted. Episodes are numbered from 1 in order of first appearance after filtering. The output contains counts and positions only. A single remaining episode has no nonempty omission option. This command makes no changes.
+
+To keep all selected episodes across smaller packets, use `split-budget`. Start with batch 1 and a new selection filename. The result gives the batch count and byte size. Request each later batch with a different filename. Review each selection, use `select` to create its corpus, then `build` with the same configuration. Keep the original input and settings unchanged between requests.
+
+The command keeps episodes together in the same order as above, starting a new batch when the next whole episode no longer fits. Sources keep their original order within each batch. Empty selections, any episode too large on its own, invalid batch numbers and occupied output paths stop the command. The files contain source IDs. Keep them private. Each packet has its own instructions and evidence scope, so review its answers separately.
 
 ## Synthetic end-to-end validation
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { packetStats } from './lib/preflight.mjs';
+import { packetStats, budgetOptions, budgetBatches } from './lib/preflight.mjs';
 import { requireThat, readJSON, validateCorpus, writeNew, writeJSONNew } from './lib/core.mjs';
 import { configure, DEFAULT_CONFIG } from './lib/config.mjs';
 import { buildPacket } from './lib/packet.mjs';
@@ -32,14 +32,33 @@ try {
   } else if (args[0] === 'packet-stats' && [2, 3].includes(args.length)) {
     const config = args[2] ? readJSON(args[2]) : DEFAULT_CONFIG;
     console.log(JSON.stringify(packetStats(readJSON(args[1]), config)));
-  } else if (args[0] === 'check-budget' && [3, 4].includes(args.length)) {
+  } else if ((['check-budget', 'budget-options'].includes(args[0]) && [3, 4].includes(args.length)) ||
+             (args[0] === 'split-budget' && [5, 6].includes(args.length))) {
     const limit = Number(args[1]);
     requireThat(/^[1-9]\d*$/.test(args[1]) && Number.isSafeInteger(limit), 'Byte limit must be a positive safe integer.');
-    const config = args[3] ? readJSON(args[3]) : DEFAULT_CONFIG;
-    const { packet_bytes } = packetStats(readJSON(args[2]), config);
-    const within_budget = packet_bytes <= limit;
-    console.log(JSON.stringify({ packet_bytes, limit_bytes: limit, within_budget }));
-    if (!within_budget) process.exitCode = 1;
+    if (args[0] === 'split-budget') {
+      const number = Number(args[2]);
+      requireThat(/^[1-9]\d*$/.test(args[2]) && Number.isSafeInteger(number), 'Batch number must be a positive safe integer.');
+      const batches = budgetBatches(readJSON(args[3]), limit, args[5] ? readJSON(args[5]) : DEFAULT_CONFIG);
+      requireThat(batches.length > 0, 'No sources selected.');
+      requireThat(batches.every(batch => batch.packet_bytes <= limit), 'A whole episode exceeds the byte limit. No selection created.');
+      requireThat(number <= batches.length, 'Batch number exceeds available batches.');
+      const batch = batches[number - 1];
+      writeJSONNew(args[4], { version:1, source_ids:batch.sources.map(source => source.id) });
+      console.log(JSON.stringify({ batch:number, batches:batches.length, selected_sources:batch.sources.length,
+        packet_bytes:batch.packet_bytes, limit_bytes:limit }));
+    } else {
+      const config = args[3] ? readJSON(args[3]) : DEFAULT_CONFIG;
+      const input = readJSON(args[2]);
+      if (args[0] === 'budget-options') {
+        console.log(JSON.stringify(budgetOptions(input, limit, config)));
+      } else {
+        const { packet_bytes } = packetStats(input, config);
+        const within_budget = packet_bytes <= limit;
+        console.log(JSON.stringify({ packet_bytes, limit_bytes: limit, within_budget }));
+        if (!within_budget) process.exitCode = 1;
+      }
+    }
   } else if (runWorkflow(args)) {
     // Preparation and review workflows create only explicitly named new files.
   } else if (args[0] === 'validate-corpus' && args.length === 2) {
