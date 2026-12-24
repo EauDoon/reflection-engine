@@ -64,6 +64,20 @@ question numbers and writes nothing. Reconcile those questions by hand
 in fresh copies before retrying. All inputs must validate against the same
 run. Check the new file with `review-diff` before relying on it.
 
+## Bring two sittings together
+
+Use `merge` when the files share one ID system. It stops if the same ID names different material.
+
+Files prepared independently can both start at S1. Use `combine` for those files. It follows the Studio rules, retaining the first file's IDs and keeping identical rows once. When an ID conflicts, incoming sources receive new IDs as needed and the command keeps their episode groups together.
+
+```sh
+node reflection.mjs combine existing.json incoming.json combined.json
+node reflection.mjs translate-selection existing.json incoming.json incoming-picks.json combined-picks.json
+node reflection.mjs select combined.json combined-picks.json selected.json
+```
+
+A selection contains IDs only. Reusing an incoming S1 directly could pick the earlier sitting's S1. Translate a selection made for the **incoming** file using the same two unchanged files in the same order. It preserves your pick order and omits note text. Check the selected material before building a packet. The command cannot tell which file you originally used if the IDs happen to match.
+
 ## Inspect a packet before writing it
 
 Run `node reflection.mjs help build` to print the documented arguments for one command. In a clone or extracted download, open [the workflow map](architecture.html) in a browser to trace the files and commands behind each handoff.

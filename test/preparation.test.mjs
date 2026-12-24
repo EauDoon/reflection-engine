@@ -47,3 +47,38 @@ test('merge combines named inputs, coalesces identical IDs and rejects conflicti
   run(['merge', path('bad.json'), path('a.json'), path('b.json')], 1);
   assert.ok(!existsSync(path('bad.json')));
 }));
+
+test('combine keeps separate sittings and translates incoming picks in the requested order', () => scenario(({ path, put, get, run }) => {
+  const [one, two, shared] = corpus.sources;
+  const existing = put('existing.json', { version: 1, sources: [one, shared] });
+  const other = { ...one, text: 'Synthetic second sitting.' };
+  const incoming = put('incoming.json', { version: 1, sources: [other, shared, { ...two, episode: 'E1' }] });
+  const picks = put('picks.json', { version: 1, source_ids: ['S2', 'S3', 'S1'] });
+  const combine = ['combine', existing, incoming, path('combined.json')];
+  const translate = ['translate-selection', existing, incoming, picks, path('mapped.json')];
+  for (const args of [combine, translate]) {
+    assert.ok(!run(args).stdout.includes(other.text));
+    run(args, 1);
+  }
+  assert.deepEqual(get('combined.json').sources, [
+    one, shared, { ...other, id: 'S5', episode: 'E4' }, { ...two, episode: 'E4' }
+  ]);
+  assert.deepEqual(get('mapped.json'), { version: 1, source_ids: ['S2', 'S3', 'S5'] });
+  run(['select', path('combined.json'), path('mapped.json'), path('selected.json')]);
+  assert.deepEqual(get('selected.json').sources.map(row => row.text), [two.text, shared.text, other.text]);
+  assert.equal(get('incoming.json').sources[0].id, 'S1');
+  assert.deepEqual(get('picks.json').source_ids, ['S2', 'S3', 'S1']);
+}));
+
+test('translation checks picks against the incoming file even when old IDs exist', () => scenario(({ path, put, get, run }) => {
+  const existing = put('old.json', corpus);
+  const incoming = put('new.json', { version: 1, sources: corpus.sources.slice(1) });
+  for (const ids of [['S1'], ['S2', 'S2']]) {
+    const picks = put('picks.json', { version: 1, source_ids: ids });
+    run(['translate-selection', existing, incoming, picks, path('bad.json')], 1);
+    assert.ok(!existsSync(path('bad.json')));
+  }
+  const picks = put('keep.json', { version: 1, source_ids: ['S3', 'S2'] });
+  run(['translate-selection', existing, incoming, picks, path('out.json')]);
+  assert.deepEqual(get('out.json'), get('keep.json'));
+}));
