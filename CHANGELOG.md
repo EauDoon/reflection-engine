@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `combine` joins two sittings and renumbers incoming source IDs that clash. `translate-selection` carries your picks into the combined corpus.
+- `budget-options` measures the packet without each whole episode. `split-budget` saves one selection from a series that fits a byte limit.
+- `review-diff` compares two reviews of the same run. `combine-reviews` recovers independent edits made from a common review.
+- `append-observations` records several observations in one new file. `finish-experiment` records an outcome without adding an observation.
+
 ### Fixed
 
 - Redaction left part of a listed term readable when it shared words with another listed term. With `Dr Ann` and `Ann Lee`, "Dr Ann Lee" kept "Lee" and gave no warning. Both are now replaced.
