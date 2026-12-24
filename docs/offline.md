@@ -64,6 +64,25 @@ question numbers and writes nothing. Reconcile those questions by hand
 in fresh copies before retrying. All inputs must validate against the same
 run. Check the new file with `review-diff` before relying on it.
 
+## Enter several observations or decide later
+
+For notes collected offline, put the same entries used by `append-observation` in one JSON array. Keep them in chronological order. Each entry needs the same start date. A decision that closes a trial belongs on the last entry only.
+
+```sh
+node reflection.mjs append-observations run.json review.json experiment.json entries.json observed.json
+node reflection.mjs finish-experiment run.json review.json observed.json outcome.json decided.json
+```
+
+The first command checks the entire batch before writing one new record. A later invalid entry leaves no partial file. The limit is 30 observations including those already recorded.
+
+Use the second command if you decide after entering your observations. Give it the pending record and a separate outcome such as
+
+```json
+{"reviewed":"2026-03-05","decision":"adjust","reason":"Try a shorter session.","alternative":"A schedule change may explain this result."}
+```
+
+Use a review date on or after the last observation. Continuing or adjusting requires at least one observation and current acceptance. You can stop a pending plan before it starts, even after withdrawing acceptance. In that case supply the original plan and a `stop` outcome. The saved record preserves what you entered. Neither command carries out an action.
+
 ## Bring two sittings together
 
 Use `merge` when the files share one ID system. It stops if the same ID names different material.
