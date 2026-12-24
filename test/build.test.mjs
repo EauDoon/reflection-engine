@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from '../scripts/build.mjs';
 import { sha256 } from '../lib/sha256.mjs';
-import { corpus } from '../support/cli.mjs';
+import { checkClaims } from '../lib/claims.mjs';
+import { questions } from '../lib/packet.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -38,19 +39,31 @@ test('the skill folder works when copied on its own', () => {
   const folder = mkdtempSync(join(tmpdir(), 'reflection skill '));
   try {
     cpSync(join(root, 'skills/reflection-engine'), folder, { recursive: true });
-    const run = (...files) => spawnSync(process.execPath, [join(folder, 'scripts/check.mjs'), ...files.map(file => join(folder, file))], { encoding: 'utf8' });
-    writeFileSync(join(folder, 'corpus.json'), JSON.stringify(corpus));
-    const reply = readFileSync(join(root, 'examples/synthetic-reply.txt'), 'utf8');
-    writeFileSync(join(folder, 'reply.txt'), reply);
-    writeFileSync(join(folder, 'fixed.txt'), reply.replace(' You say you \\"never trust a plan that looks too simple\\", yet the', ' The'));
-    const invented = run('corpus.json', 'reply.txt');
+    const run = (args, input) => spawnSync(process.execPath, [join(folder, 'scripts/check.mjs'), ...args], { encoding: 'utf8', input });
+    const notes = join(folder, 'notes.md'), claims = join(folder, 'claims.txt');
+    writeFileSync(notes, '# Notes\n\n## 2 May, garden\nI planted only potatoes.\n');
+    const good = 'S1 | E1 | 2 May\nQ4 | inference | 4 | S1\n= You kept it simple.\nS1: I planted only potatoes.\n';
+    writeFileSync(claims, good);
+    assert.equal(run([claims, notes]).status, 0);
+    const passed = run(['-', notes], good);
+    assert.equal(passed.status, 0, 'claims can come from standard input');
+    assert.match(passed.stdout, /^Passed: 1 answer, 1 quotation, 1 source, 1 episode\./);
+    const invented = run(['-', notes], good.replace('only potatoes', 'seventeen crops'));
     assert.equal(invented.status, 1);
-    assert.match(invented.stdout, /never trust a plan/);
-    assert.equal(run('corpus.json', 'fixed.txt').status, 0);
-    assert.equal(run('corpus.json').status, 2);
-    writeFileSync(join(folder, 'bad-corpus.json'), JSON.stringify(corpus).replace('I reduced', 'I \u200Breduced'));
-    const input = run('bad-corpus.json', 'fixed.txt');
-    assert.equal(input.status, 2, 'a problem in the episodes is not blamed on the report');
-    assert.match(input.stderr, /U\+200B/);
+    assert.match(invented.stdout, /Q4: "I planted seventeen crops\." is not in the supplied text/);
+    assert.equal(run([]).status, 2);
+    assert.equal(run(['-', join(folder, 'missing.md')], good).status, 2);
   } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('the skill lists every catalog question word for word', () => {
+  const skill = readFileSync(join(root, 'skills/reflection-engine/SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  for (const { id, text } of questions()) assert.ok(skill.includes(`\n${id}. ${text}\n`), `question ${id}`);
+});
+
+test('the example in the skill passes its own check', () => {
+  const skill = readFileSync(join(root, 'skills/reflection-engine/SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const example = /<<'END'\n([\s\S]*?)END\n/.exec(skill)[1];
+  const notes = '12 January, work\nexact words from the entry\n14 January, message\nother exact words\n20 January, running\nA run.';
+  assert.deepEqual(checkClaims(example, notes).problems, []);
 });

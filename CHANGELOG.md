@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The LLM skill checks a short list of claims against your notes, then writes the answer once. Before, it wrote the whole answer as JSON, retyped every episode into a second file, and wrote the answer again as text.
+- When your notes are in a file, the skill checks quotations against that file and not against a retyped copy.
+- `skills/reflection-engine/scripts/check.mjs` now reads a claims list and optional notes files, and accepts the list on standard input. It no longer reads `corpus.json` and `report.json`. The command line tools still do.
+- The skill's instructions fit in `SKILL.md`, including all 22 questions.
+
+### Removed
+
+- The skill's `references` folder. Replace the whole folder when you update an installed copy.
+
 ## [2.0.0] - 2026-12-23
 
 ### Added
