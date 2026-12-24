@@ -52,3 +52,15 @@ test('CLI redaction warns about misses without printing a term', () => scenario(
   assert.match(stdout, /\[REDACTED_1\]: still present in a source ID, episode or domain/);
   assert.ok(!/alice|zed/i.test(stdout));
 }));
+
+test('two listed terms that share words are both replaced', () => {
+  const check = (text, terms) => {
+    const { corpus: result, terms: counts } = redact(corpus(text), { version: 1, terms });
+    return [result.sources[0].text, counts.map(term => term.matches)];
+  };
+  assert.deepEqual(check('Dr Ann Lee came. Ann Lee left.', ['Dr Ann', 'Ann Lee']), ['[REDACTED_1][REDACTED_2] came. [REDACTED_2] left.', [1, 2]]);
+  assert.deepEqual(check('Ann Lee\nSmith-Jones left', ['Ann Lee', 'Lee Smith', 'Smith-Jones']), ['[REDACTED_1][REDACTED_2][REDACTED_3] left', [1, 1, 1]]);
+  // A term inside a longer one is already gone, and a match may start with a two-unit character.
+  assert.deepEqual(check('Ann Lee and Ann', ['Ann', 'Ann Lee', 'Lee']), ['[REDACTED_2] and [REDACTED_1]', [1, 1, 0]]);
+  assert.deepEqual(check('\u{1F600} Bob Lee', ['\u{1F600} Bob', 'Bob Lee']), ['[REDACTED_1][REDACTED_2]', [1, 1]]);
+});

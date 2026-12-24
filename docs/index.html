@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-USgmIOMe5Fy3EP51giPFCIxY6HvZ+Li0/aNU+AZ5OFE='; style-src 'sha256-Tph415HKSw4gidJB3/2TtNX5zP3DUrV5D2JTiXUJGSk='; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-N8RYa/Kfr1QJkjwLDAFma4SrgqVy7aGHowUicuQat60='; style-src 'sha256-Tph415HKSw4gidJB3/2TtNX5zP3DUrV5D2JTiXUJGSk='; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
@@ -376,10 +376,22 @@ const matcher = (terms, flags) => new RegExp(`(?:${terms.map(escape).join('|')})
 const withoutAccents = text => fold(text).folded.normalize('NFD').replace(new RegExp(`(?<=${ACCENTED})\\p{M}+`, 'gu'), '').normalize('NFC');
 const tally = (text, pattern) => [...text.matchAll(pattern)].length;
 
+// Two terms can share words, as "Dr Ann" and "Ann Lee" do in "Dr Ann Lee". Take both, or the rest of
+// the second one stays readable. A match that adds nothing beyond the one before it is skipped.
+function* occurrences(folded, pattern) {
+  let end = 0;
+  pattern.lastIndex = 0;
+  for (let match; (match = pattern.exec(folded));) {
+    const last = match.index + match[0].length;
+    if (last > end) { end = last; yield match; }
+    pattern.lastIndex = match.index + String.fromCodePoint(match[0].codePointAt(0)).length;
+  }
+}
+
 function replaceMatches(text, pattern, replacement) {
   const { folded, starts, ends } = fold(text);
   let result = '', from = 0;
-  for (const { 0: match, index } of folded.matchAll(pattern)) {
+  for (const { 0: match, index } of occurrences(folded, pattern)) {
     // A joiner before the label would join nothing and only hide.
     result += text.slice(from, starts[index]).replace(/[\u200C\u200D]+$/, '') + replacement(match);
     from = ends[index + match.length - 1];
@@ -387,13 +399,16 @@ function replaceMatches(text, pattern, replacement) {
   return result + text.slice(from);
 }
 
+// Terms with the same key match the same text, so rules may list only one of them.
+const termKey = term => fold(term).folded;
+
 function checkRules(rules) {
   exact(rules, ['version', 'terms'], 'Redaction rules');
   const { version, terms } = rules;
   requireThat(version === 1 && Array.isArray(terms) && terms.length >= 1 && terms.length <= 100
-    && terms.every(term => typeof term === 'string' && term.length <= 200 && fold(term).folded.trim())
-    && new Set(terms.map(term => fold(term).folded)).size === terms.length, 'Rules need 1 to 100 unique literal terms, each at most 200 characters');
-  return terms.map(term => fold(term).folded);
+    && terms.every(term => typeof term === 'string' && term.length <= 200 && termKey(term).trim())
+    && new Set(terms.map(termKey)).size === terms.length, 'Rules need 1 to 100 unique literal terms, each at most 200 characters');
+  return terms.map(termKey);
 }
 
 function applyRedaction(corpus, rules) {
@@ -881,7 +896,8 @@ async function copy(text, done) {
 }
 
 /* The run that the current inputs describe. */
-const termList = () => [...new Set(state.terms.split('\n').map(term => term.trim()).filter(Boolean).map(term => term.normalize('NFC')))];
+// Spellings that match the same text, such as a name with either apostrophe, count once.
+const termList = () => [...new Map(state.terms.split('\n').map(term => term.trim()).filter(Boolean).map(term => [termKey(term), term.normalize('NFC')])).values()];
 const included = () => ({ version: 1, sources: state.sources.filter(source => !state.off.has(source.id)) });
 const corpusForPacket = () => termList().length ? redact(included(), { version: 1, terms: termList() }).corpus : included();
 function configForPacket() {

@@ -91,7 +91,8 @@ try {
 
   // A broken reply explains itself, and names are replaced before the packet is built.
   await press('Names');
-  await type('textarea', 'plain');
+  // Someone who adds both apostrophes of a name is not stopped: they match the same text.
+  await type('textarea', 'plain\nO\'Neil\nO\u2019Neil');
   await press('Packet');
   assert.match(await run(`document.querySelector('pre.packet').textContent`), /\[REDACTED_1\] text/);
   await press('Review');

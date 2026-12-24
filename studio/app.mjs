@@ -3,7 +3,7 @@ import { hiddenFormatting, removeHiddenFormatting } from '../lib/hidden.mjs';
 import { configure, DEFAULT_CONFIG } from '../lib/config.mjs';
 import { buildPacket, questions } from '../lib/packet.mjs';
 import { combineCorpora, nextNumber } from '../lib/preparation.mjs';
-import { redact } from '../lib/redact.mjs';
+import { redact, termKey } from '../lib/redact.mjs';
 import { importReply } from '../lib/reply.mjs';
 import { selectedRun, snapshotRun } from '../lib/run.mjs';
 import { correctionRequest, locateQuote, quotations, quoteCheck } from '../lib/quotes.mjs';
@@ -67,7 +67,8 @@ async function copy(text, done) {
 }
 
 /* The run that the current inputs describe. */
-const termList = () => [...new Set(state.terms.split('\n').map(term => term.trim()).filter(Boolean).map(term => term.normalize('NFC')))];
+// Spellings that match the same text, such as a name with either apostrophe, count once.
+const termList = () => [...new Map(state.terms.split('\n').map(term => term.trim()).filter(Boolean).map(term => [termKey(term), term.normalize('NFC')])).values()];
 const included = () => ({ version: 1, sources: state.sources.filter(source => !state.off.has(source.id)) });
 const corpusForPacket = () => termList().length ? redact(included(), { version: 1, terms: termList() }).corpus : included();
 function configForPacket() {
