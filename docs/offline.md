@@ -54,7 +54,7 @@ Run `node reflection.mjs help build` to print the documented arguments for one c
 
 ## Synthetic end-to-end validation
 
-`npm run build` regenerates the [Studio](index.html) page and the skill folder from `lib/`, `studio/` and the prompt files. `npm run check` fails when a committed copy is out of date. `npm run test:browser` drives the Studio in a local Chrome.
+`npm run build` regenerates the [Studio](index.html) page and the skill's check from `lib/`, `studio/` and the prompt files. `npm run check` fails when a committed copy is out of date. `npm run test:browser` drives the Studio in a local Chrome.
 
 `npm test` runs the standard-library tests and real CLI processes in temporary local directories, including paths with spaces and execution outside the repository. It exercises packet building, filters, JSON format, redaction, report validation, receipts, comparison, invalid input, no-overwrite behavior, and size limits. It never contacts an assistant. No install is needed because there are no dependencies.
 

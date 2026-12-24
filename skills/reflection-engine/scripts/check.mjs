@@ -195,55 +195,6 @@ function validateReport(report, corpus, config = DEFAULT_CONFIG) {
   return report;
 }
 
-// lib/reply.mjs
-const REPORT_FIELDS = ['version', 'source_ids', 'answers'];
-const looksLikeReport = value => object(value) && REPORT_FIELDS.every(key => Object.hasOwn(value, key));
-
-// The balanced {...} that starts here. Braces inside JSON strings do not count.
-function objectAt(text, start) {
-  let depth = 0, inString = false;
-  for (let i = start; i < text.length; i++) {
-    const character = text[i];
-    if (inString) {
-      if (character === '\\') i++;
-      else if (character === '"') inString = false;
-    } else if (character === '"') inString = true;
-    else if (character === '{') depth++;
-    else if (character === '}' && !--depth) return text.slice(start, i + 1);
-  }
-  return '';
-}
-
-function reportsIn(text) {
-  const found = [];
-  let from = 0;
-  for (const { index } of text.matchAll(/\{\s*"(?:version|source_ids|answers)"\s*:/g)) {
-    if (index < from) continue;
-    const span = objectAt(text, index);
-    try { if (!looksLikeReport(JSON.parse(span))) continue; } catch { continue; }
-    found.push(span);
-    from = index + span.length;
-  }
-  return found;
-}
-
-// Assistants often wrap the requested JSON in a sentence or a code fence.
-// Take the one object shaped like a report, and never guess between two.
-function extractReport(text) {
-  requireThat(typeof text === 'string' && text.trim(), 'The reply is empty');
-  const whole = text.replace(/^\uFEFF/, '').trim();
-  try { JSON.parse(whole); return parseJSON(whole); }
-  catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-  const found = reportsIn(whole);
-  requireThat(found.length > 0, 'No complete JSON report found in the reply. It may be cut off, or written as prose instead of JSON');
-  requireThat(found.length === 1, 'The reply contains more than one report. Keep only the one you want to check');
-  return parseJSON(found[0]);
-}
-
-function importReply(text, corpus, config = DEFAULT_CONFIG) {
-  return validateReport(extractReport(text), corpus, config);
-}
-
 // lib/sha256.mjs
 // SHA-256 (FIPS 180-4) without a platform API, so a digest made in the browser
 // and one made by the CLI come from the same code. Checked against node:crypto in tests.
@@ -446,31 +397,137 @@ function correctionRequest(problem) {
   return `Your report did not pass a local check:\n\n${lines.join('\n')}\n\nCorrect it using only the supplied sources. Copy quotations word for word or paraphrase without quotation marks. If the evidence no longer supports an answer, use "insufficient evidence". Return the complete JSON report again, without commentary.\n`;
 }
 
+// lib/claims.mjs
+// The skill checks a short list of claims instead of a full JSON report, so an assistant writes its answer once.
+// S1 | E1 | opening words     a source that starts at that line of a notes file
+// S1 | E1                     a source whose text follows on the next lines
+// skip | opening words        an entry of the notes file that is left out
+// Q4 | status | 6 | S1 S2     an answer, then "= conclusion" and one quotation per line as "S1: exact words"
+const STATUSES = ['observed pattern', 'inference', 'tentative hypothesis', 'insufficient evidence'];
+const HEADER = /^(S\d+|Q\d+|skip)\s*\|\s*(.*)$/;
+const QUOTE = /^[-*>\s]*(S\d+)\s*:\s*(.+)$/;
+const unwrap = text => /^(["\u201C\u201E\u00AB]).*["\u201C\u201D\u00BB]$/u.test(text) ? text.slice(1, -1) : text;
+
+function parseClaims(text, problems) {
+  const sources = [], answers = [], skipped = [];
+  let current = null;
+  for (const line of text.split(/\r?\n/)) {
+    const header = HEADER.exec(line.trim());
+    if (!header) {
+      if (current?.lines) current.lines.push(line);
+      else if (line.trim()) {
+        const quote = QUOTE.exec(line.trim());
+        if (current?.quotes && /^=\s*\S/.test(line.trim())) current.conclusion = line.trim().slice(1).trim();
+        else if (current?.quotes && quote) current.quotes.push({ source: quote[1], text: unwrap(quote[2].trim()) });
+        else problems.push(`Cannot read this line: ${line.trim()}`);
+      }
+      continue;
+    }
+    const [, id, rest] = header, fields = rest.split('|').map(field => field.trim());
+    current = null;
+    if (id === 'skip') {
+      skipped.push({ id, start: rest.trim() });
+      current = { lines: [] }; // Pasted text of a skipped entry is not needed.
+    }
+    else if (id[0] === 'S') {
+      if (sources.some(source => source.id === id)) problems.push(`${id} is listed twice.`);
+      if (!/^E\d+$/.test(fields[0])) problems.push(`${id} needs an episode such as E1.`);
+      const start = rest.split('|').slice(1).join('|').trim();
+      current = { id, episode: fields[0], start, lines: start ? null : [] };
+      sources.push(current);
+    } else {
+      if (answers.some(answer => answer.id === id)) problems.push(`${id} is listed twice.`);
+      current = { id, status: fields[0].toLowerCase(), confidence: Number(fields[1]), evidence: (fields[2] ?? '').match(/[A-Za-z0-9_-]+/g) ?? [], conclusion: '', quotes: [] };
+      answers.push(current);
+    }
+  }
+  return { sources, answers, skipped };
+}
+
+// Headings, bullets and brackets around an opening line are layout, not words.
+const opening = text => plain(removeHiddenFormatting(text)).replace(/^[\s#>*_[\]-]+/, '');
+
+// Cut the notes at each entry's opening words. Every other line belongs to the entry above it.
+function readNotes(entries, notes, problems) {
+  const lines = notes.split(/\r?\n/), starts = lines.map(opening);
+  const found = [];
+  for (const entry of entries) {
+    const words = opening(entry.start);
+    const at = starts.flatMap((line, index) => words && line.startsWith(words) ? [index] : []);
+    if (at.length === 1) found.push({ entry, at: at[0] });
+    else problems.push(`${entry.id}: ${at.length ? `${at.length} lines start` : 'no line starts'} with ${JSON.stringify(entry.start)}. Copy more of the entry's first line.`);
+  }
+  found.sort((a, b) => a.at - b.at);
+  found.forEach(({ entry, at }, index) => {
+    if (found[index + 1]?.at === at) problems.push(`${entry.id} and ${found[index + 1].entry.id} start at the same line.`);
+    entry.text = lines.slice(at, found[index + 1]?.at).join('\n');
+  });
+}
+
+function checkQuote(answer, { source, text }, sources) {
+  const label = `${answer.id}: ${JSON.stringify(text)}`;
+  if (!sources.has(source)) return `${label} cites ${source}, which is not a listed source.`;
+  if (!answer.evidence.includes(source)) return `${label} cites ${source}, which ${answer.id} does not list.`;
+  if (sources.get(source).text === undefined) return null; // Its opening words are already reported.
+  if (isFragmented(quoteParts(text))) return `${label} is cut into pieces too short to check. Quote at least three words in a row between omissions.`;
+  if (sourceContains(sources.get(source).text, text)) return null;
+  const holders = [...sources.values()].filter(other => sourceContains(other.text ?? '', text)).map(other => other.id);
+  return holders.length ? `${label} is in ${holders.join(', ')}, not ${source}.` : `${label} is not in the supplied text.`;
+}
+
+function checkClaims(claims, notes = '') {
+  const problems = [], notices = [];
+  const { sources, answers, skipped } = parseClaims(claims, problems);
+  if (!sources.length) problems.push('List at least one source.');
+  if (!answers.length) problems.push('List at least one answer.');
+  for (const source of sources) if (source.lines) source.text = source.lines.join('\n').trim();
+  // Without a notes file there is nothing to cut, so a skipped entry needs no place in it.
+  readNotes([...sources, ...(notes ? skipped : [])].filter(entry => entry.start), notes, problems);
+  for (const source of sources) {
+    if (source.text === undefined) continue;
+    const hidden = hiddenFormatting(source.text)[0];
+    if (hidden) notices.push(`${source.id} contains hidden characters (${hidden.code}). Tell the person.`);
+    source.text = removeHiddenFormatting(source.text);
+  }
+  const byId = new Map(sources.map(source => [source.id, source]));
+  for (const answer of answers) {
+    const need = (ok, message) => { if (!ok) problems.push(`${answer.id}: ${message}`); };
+    const insufficient = answer.status === 'insufficient evidence';
+    need(STATUSES.includes(answer.status), `status must be one of ${STATUSES.join(', ')}.`);
+    need(Number.isInteger(answer.confidence) && answer.confidence >= 1 && answer.confidence <= 10, 'confidence must be a whole number from 1 to 10.');
+    need(!insufficient || !(answer.confidence > 3), 'insufficient evidence allows confidence of at most 3.');
+    need(!insufficient || !answer.conclusion, 'insufficient evidence has no conclusion.');
+    need(insufficient || answer.conclusion, 'add the conclusion on a line that starts with =.');
+    need(insufficient || answer.evidence.length, 'name at least one source.');
+    for (const id of answer.evidence) need(byId.has(id), `${id} is not a listed source.`);
+    const episodes = new Set(answer.evidence.map(id => byId.get(id)?.episode));
+    need(!(answer.confidence >= 7) || episodes.size >= 2, 'confidence of 7 or more needs two separate episodes.');
+    for (const quote of answer.quotes) {
+      const problem = checkQuote(answer, quote, byId);
+      if (problem) problems.push(problem);
+    }
+  }
+  const count = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`;
+  const quotes = answers.reduce((sum, answer) => sum + answer.quotes.length, 0);
+  const summary = `${count(answers.length, 'answer')}, ${count(quotes, 'quotation')}, ${count(sources.length, 'source')}, ${count(new Set(sources.map(source => source.episode)).size, 'episode')}`;
+  return { problems, notices, summary };
+}
+
 // scripts/check-entry.mjs
-// Usage: node check.mjs corpus.json report.json [config.json]
-// Exit 0: structure valid and every quotation found. Exit 1: fix the listed problems. Exit 2: could not run.
+// Usage: node check.mjs claims.txt [notes ...]   Use - to read the claims from standard input.
+// Exit 0: every claim passed. Exit 1: fix the listed problems. Exit 2: could not run.
 const load = path => {
-  const bytes = readFileSync(path);
+  const bytes = readFileSync(path === '-' ? 0 : path);
   requireThat(bytes.length <= MAX_BYTES, 'Input exceeds 1 MiB');
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 };
-const [corpusPath, reportPath, configPath, ...extra] = process.argv.slice(2);
+const [claims, ...notes] = process.argv.slice(2);
 try {
-  requireThat(corpusPath && reportPath && !extra.length, 'Usage: node check.mjs corpus.json report.json [config.json]');
-  const corpus = parseJSON(load(corpusPath)), reply = load(reportPath);
-  const config = configPath ? parseJSON(load(configPath)) : DEFAULT_CONFIG;
-  // Problems in the episodes or settings are not the report's fault, so they exit 2 below.
-  configure(corpus, config);
-  let report;
-  try { report = importReply(reply, corpus, config); }
-  catch (error) { console.log(correctionRequest(error.message)); process.exitCode = 1; }
-  if (report) {
-    const check = quoteCheck(snapshotRun(corpus, report, config));
-    console.log(JSON.stringify(check.counts));
-    const request = correctionRequest(check);
-    if (request) console.log('\n' + request);
-    if (!quoteCheckPassed(check)) process.exitCode = 1;
-  }
+  requireThat(claims, 'Usage: node check.mjs claims.txt [notes ...]');
+  const { problems, notices, summary } = checkClaims(load(claims), notes.map(load).join('\n'));
+  for (const notice of notices) console.log(`Note: ${notice}`);
+  console.log(problems.length ? `Fix these:\n${problems.map(problem => `- ${problem}`).join('\n')}` : `Passed: ${summary}.`);
+  if (problems.length) process.exitCode = 1;
 } catch (error) {
   console.error('Error: ' + (error.code ? `File operation failed (${error.code})` : error.message));
   process.exitCode = 2;

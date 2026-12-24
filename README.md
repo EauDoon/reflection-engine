@@ -36,7 +36,7 @@ The page is one file. Its security policy blocks network requests, and it stores
 
 Copy the folder [`skills/reflection-engine`](skills/reflection-engine) into the place where your assistant keeps skills. For Claude Code, that is `~/.claude/skills/`. For the Claude apps, zip the folder and upload it as a skill. The folder works on its own and follows the open `SKILL.md` format.
 
-Then ask, for example: "Reflect on these three notes." The skill answers from those notes, runs the quotation check, and corrects itself before it shows you the result. It stays out of ordinary chat.
+Then ask, for example: "Reflect on these three notes." The skill checks its quotations and sources against those notes, corrects what fails, and then writes the answer. It stays out of ordinary chat.
 
 ### The prompt
 
