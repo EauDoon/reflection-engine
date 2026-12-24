@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Redaction left part of a listed term readable when it shared words with another listed term. With `Dr Ann` and `Ann Lee`, "Dr Ann Lee" kept "Lee" and gave no warning. Both are now replaced.
+- The Studio refused to build a packet when the names list held two spellings that match the same text, such as a name with a straight and a curly apostrophe. They now count as one.
+
 ### Changed
 
 - The LLM skill checks a short list of claims against your notes, then writes the answer once. Before, it wrote the whole answer as JSON, retyped every episode into a second file, and wrote the answer again as text.
